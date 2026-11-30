@@ -18,7 +18,28 @@ const allowedOrigins = (
     .map((origin) => origin.trim());
 
 // 1. Security middleware
-app.use(helmet());
+const apiHelmet = helmet();
+
+const swaggerHelmet = helmet({
+    contentSecurityPolicy: {
+        directives: {
+            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+        },
+    },
+});
+
+app.use((req, res, next) => {
+    const isSwagger =
+        req.path === "/api-docs" ||
+        req.path.startsWith("/api-docs/");
+
+    return (isSwagger ? swaggerHelmet : apiHelmet)(
+        req,
+        res,
+        next
+    );
+});
 
 // 2. CORS configuration
 app.use(cors({
