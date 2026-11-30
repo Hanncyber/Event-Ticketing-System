@@ -1,32 +1,29 @@
 const express = require("express");
 const router = express.Router();
 
-// Import authentication controller
+// Controllers
 const authController = require("../controllers/authController");
 
-// Import authentication validators
+// Validators
 const {
     validateRegister,
-    validateLogin
+    validateLogin,
 } = require("../validators/authValidator");
 
-// Import authentication middleware
+// Authentication middleware
 const requireAuth = require("../middleware/authMiddleware");
-
 
 /**
  * @swagger
  * tags:
  *   name: Authentication
- *   description: User authentication and account management
+ *   description: User registration and authentication
  */
-
 
 /**
  * @swagger
  * /auth/register:
  *   post:
- *     summary: Register a new attendee
  *     summary: Register a new attendee
  *     tags: [Authentication]
  *     requestBody:
@@ -62,7 +59,6 @@ router.post(
     validateRegister,
     authController.register
 );
-
 
 /**
  * @swagger
@@ -100,7 +96,6 @@ router.post(
     authController.login
 );
 
-
 /**
  * @swagger
  * /auth/me:
@@ -120,6 +115,5 @@ router.get(
     requireAuth,
     authController.me
 );
-
 
 module.exports = router;
