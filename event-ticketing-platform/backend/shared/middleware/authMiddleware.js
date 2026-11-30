@@ -4,20 +4,51 @@ const AppError = require("../utils/AppError");
 const asyncHandler = require("../utils/asyncHandler");
 
 const requireAuth = asyncHandler(async (req, res, next) => {
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith("Bearer ")) {
-        throw new AppError("Authentication required", 401, "NO_TOKEN");
+
+    const header = req.headers.authorization || "";
+
+    // Extract Bearer token
+    const match = header.match(/^Bearer\s+(\S+)$/i);
+
+    if (!match) {
+        throw new AppError(
+            "Authentication required",
+            401,
+            "NO_TOKEN"
+        );
     }
 
-    const token = header.split(" ")[1];
+    const token = match[1];
 
-    // Throws on a bad or expired token; errorMiddleware maps it to 401
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    // Verify token
+    const decoded = jwt.verify(
+        token,
+        process.env.JWT_SECRET,
+        { algorithms: ["HS256"] }
+    );
 
-    const user = await User.findById(decoded.id).select("-password");
-    if (!user) throw new AppError("User no longer exists", 401, "USER_NOT_FOUND");
+    if (!decoded || typeof decoded.id !== "string") {
+        throw new AppError(
+            "Invalid token",
+            401,
+            "TOKEN_INVALID"
+        );
+    }
 
+    // Find user in database
+    const user = await User.findById(decoded.id);
+
+    if (!user) {
+        throw new AppError(
+            "User no longer exists",
+            401,
+            "USER_NOT_FOUND"
+        );
+    }
+
+    // Attach user to request
     req.user = user;
+
     next();
 });
 

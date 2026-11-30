@@ -1,6 +1,10 @@
 // eslint-disable-next-line no-unused-vars
 module.exports = (err, req, res, next) => {
-    let status = err.statusCode || 500;
+    if (res.headersSent) {
+    return next(err);
+}
+
+let status = err.statusCode || err.status || 500;
     let code = err.code || "INTERNAL_ERROR";
     let message = err.message;
 

@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -16,28 +15,53 @@ const allowedOrigins = (
     "http://localhost:5173,http://localhost:5174"
 )
     .split(",")
-    .map((o) => o.trim());
+    .map((origin) => origin.trim());
 
-app.use(helmet());
+// 1. Security middleware
+const apiHelmet = helmet();
 
+const swaggerHelmet = helmet({
+    contentSecurityPolicy: {
+        directives: {
+            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+        },
+    },
+});
+
+app.use((req, res, next) => {
+    const isSwagger =
+        req.path === "/api-docs" ||
+        req.path.startsWith("/api-docs/");
+
+    return (isSwagger ? swaggerHelmet : apiHelmet)(
+        req,
+        res,
+        next
+    );
+});
+
+// 2. CORS configuration
 app.use(cors({
-    origin: (origin, cb) => {
-        // Allow requests without an origin (Postman, curl, server-to-server)
+    origin: (origin, callback) => {
         if (!origin || allowedOrigins.includes(origin)) {
-            return cb(null, true);
+            return callback(null, true);
         }
 
-        cb(new AppError(
-            "Origin not allowed by CORS",
-            403,
-            "CORS_FORBIDDEN"
-        ));
+        callback(
+            new AppError(
+                "Origin not allowed by CORS",
+                403,
+                "CORS_FORBIDDEN"
+            )
+        );
     },
 }));
 
+// 3. Parse JSON requests
 app.use(express.json({ limit: "1mb" }));
 
-// Health check
+// 4. Health check
 app.get("/api/health", (req, res) => {
     res.status(200).json({
         success: true,
@@ -45,30 +69,29 @@ app.get("/api/health", (req, res) => {
     });
 });
 
-// Swagger API documentation
+// 5. Swagger documentation
 app.use(
     "/api-docs",
     swaggerUi.serve,
     swaggerUi.setup(swaggerSpec)
 );
 
-// API routes will be mounted here as they are implemented.
-// app.use("/api/auth", require("./shared/routes/authRoutes"));
-// app.use("/api/organizer", requireAuth, requireRole("organizer"), organizerRoutes);
-// app.use("/api/attendee", requireAuth, requireRole("attendee"), attendeeRoutes);
-// app.use("/api", publicRoutes);
+// 6. API routes
+// We will mount authentication and organizer routes
+// after their route files are implemented.
 
-// Handle undefined routes
+// 7. Not-found middleware
 app.use((req, res, next) => {
-    next(new AppError(
-        `Route not found: ${req.method} ${req.originalUrl}`,
-        404,
-        "NOT_FOUND"
-    ));
+    next(
+        new AppError(
+            `Route not found: ${req.method} ${req.originalUrl}`,
+            404,
+            "NOT_FOUND"
+        )
+    );
 });
 
-// Global error handler
+// 8. Global error handler
 app.use(errorMiddleware);
 
 module.exports = app;
-app.use("/api/auth", require("./shared/routes/authRoutes"));
