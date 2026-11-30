@@ -24,7 +24,7 @@
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.11"
+    "nodemon": "^3.1.14"
   },
   "allowScripts": {
     "@scarf/scarf@1.4.0": true
