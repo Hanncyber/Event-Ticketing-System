@@ -1,14 +1,7 @@
-
 const mongoose = require("mongoose");
 
 const ticketSchema = new mongoose.Schema(
   {
-    ticketCode: {
-      type: String,
-      required: true,
-      unique: true
-    },
-
     booking: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Booking",
@@ -21,16 +14,22 @@ const ticketSchema = new mongoose.Schema(
       required: true
     },
 
-    attendee: {
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true
     },
 
     ticketType: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "TicketType",
-      required: true
+      type: String,
+      required: true,
+      trim: true
+    },
+
+    qrCode: {
+      type: String,
+      required: true,
+      unique: true
     },
 
     status: {
@@ -38,9 +37,6 @@ const ticketSchema = new mongoose.Schema(
       enum: ["valid", "used", "cancelled"],
       default: "valid"
     }
-  },
-  {
-    timestamps: true
   }
 );
 
