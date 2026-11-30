@@ -1,95 +1,93 @@
 # Event Ticketing System — Shared API Contract
 
-**Project:** Event Ticketing System  
-**Version:** 1.0 — Initial proposal  
+**Version:** 3.0  
 **Backend:** Node.js + Express  
 **Database:** MongoDB + Mongoose  
 **Frontends:** Organizer React + Attendee React
 
-## 1. Purpose
+**Base URL:** `http://localhost:5000/api`
 
-This document defines how the Organizer frontend and Attendee frontend communicate with the shared backend.
+---
 
-Both frontend teams must follow the same:
-- API endpoints
-- HTTP methods
-- Request body formats
-- Response formats
-- Field names
-- Authentication rules
-- Error responses
+# 1. Architecture
 
-The backend team is responsible for implementing these endpoints.
+- One shared Express backend.
+- One shared MongoDB database.
+- Organizer frontend: `localhost:5173`
+- Attendee frontend: `localhost:5174`
+- Backend: `localhost:5000`
 
-## 2. Backend connection
+Request flow:
 
-Local development base URL:
+`Frontend → app.js → Routes → Controllers → Models → MongoDB`
 
-`http://localhost:5000/api`
+Both frontends use the same endpoints. Authentication, roles, and ownership control access.
 
-Both frontends use this same backend.
+# 2. General API Rules
 
-- Organizer frontend: `http://localhost:5173`
-- Attendee frontend: `http://localhost:5174`
-- Backend: `http://localhost:5000`
+- All requests and responses use JSON.
+- Protected endpoints require JWT authentication.
+- Authentication header: `Authorization: Bearer <token>`
+- Database IDs use MongoDB ObjectIds.
+- Prices use numbers.
+- All timestamps use ISO 8601.
+- Successful and error responses follow Section 13.
 
-## 3. General API rules
+# 3. Authentication APIs
 
-- All request and response bodies use JSON.
-- Use the correct HTTP method for each operation.
-- Protected endpoints require a valid authentication token.
-- Use `Authorization: Bearer <token>` for authenticated requests.
-- Do not change agreed field names without informing both teams.
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/auth/register` | Public |
+| POST | `/auth/login` | Public |
+| GET | `/auth/me` | Authenticated |
 
-## 4. Authentication APIs
-
-| Method  | Endpoint          | Purpose                 | Access |
-|---      |---                |---                      |---     |
-| POST    | `/auth/register`  | Create an account       | Public |
-| POST    | `/auth/login`     | Log in                  | Public |
-| GET     | `/auth/me`        | Get logged-in user      | Authenticated |
-
-### Register — POST `/auth/register`
+### POST `/auth/register`
 
 Request:
+
 ```json
 {
   "name": "Sara Ahmed",
   "email": "sara@example.com",
-  "password": "examplePassword"
+  "password": "password123"
 }
 ```
 
+- Normal registration creates an `attendee` account.
+- Organizer accounts require an approved creation process.
+
 Response:
+
 ```json
 {
   "success": true,
-  "message": "Account created successfully",
   "data": {
     "id": "USER_ID",
     "name": "Sara Ahmed",
-    "email": "sara@example.com"
+    "email": "sara@example.com",
+    "role": "attendee"
   }
 }
 ```
 
-### Login — POST `/auth/login`
+### POST `/auth/login`
 
 Request:
+
 ```json
 {
   "email": "sara@example.com",
-  "password": "examplePassword"
+  "password": "password123"
 }
 ```
 
 Response:
+
 ```json
 {
   "success": true,
-  "message": "Login successful",
   "data": {
-    "token": "AUTH_TOKEN",
+    "token": "JWT_TOKEN",
     "user": {
       "id": "USER_ID",
       "name": "Sara Ahmed",
@@ -99,125 +97,347 @@ Response:
 }
 ```
 
-## 5. Events APIs
+# 4. Event APIs
 
-These APIs are shared between the Organizer and Attendee frontends.
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/events` | Organizer |
+| GET | `/events` | Public |
+| GET | `/events/:id` | Public |
+| PUT | `/events/:id` | Event Owner |
+| PATCH | `/events/:id/cancel` | Event Owner |
 
-| Method | Endpoint | Purpose | Access |
-|--     -|---|---|---|
-| POST | `/events` | Create an event | Organizer |
-| GET | `/events` | Get all available events | Public |
-| GET | `/events/:id` | Get one event | Public |
-| PUT | `/events/:id` | Update an event | Event owner / Organizer |
-| DELETE | `/events/:id` | Delete an event | Event owner / Organizer |
+### Event Fields
 
-### Create event — POST `/events`
-
-Request:
 ```json
 {
   "title": "Music Festival",
-  "description": "A live music event",
+  "description": "Live music event",
+  "category": "Music",
   "location": "Cairo",
-  "price": 500,
-  "availableTickets": 100,
+  "venue": "Cairo Stadium",
+  "image": "IMAGE_URL",
   "startDate": "2027-01-15T18:00:00.000Z",
-  "endDate": "2027-01-15T23:00:00.000Z"
+  "endDate": "2027-01-15T23:00:00.000Z",
+  "organizer": "USER_ID",
+  "status": "active"
 }
 ```
 
-Response:
+Event status:
+- `active`
+- `cancelled`
+- `completed`
+
+### GET `/events`
+
+Query parameters:
+
+`/events?search=music&category=Music&date=2027-01-15`
+
+- `search`: Search event title or description.
+- `category`: Filter by category.
+- `date`: Filter by event date.
+
+# 5. TicketType APIs
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/events/:eventId/ticket-types` | Event Owner |
+| GET | `/events/:eventId/ticket-types` | Public |
+| GET | `/ticket-types/:id` | Public |
+| PUT | `/ticket-types/:id` | Event Owner |
+| DELETE | `/ticket-types/:id` | Event Owner |
+
+### TicketType Fields
+
 ```json
 {
-  "success": true,
-  "message": "Event created successfully",
-  "data": {
-    "id": "EVENT_ID",
-    "title": "Music Festival",
-    "location": "Cairo",
-    "price": 500,
-    "availableTickets": 100
-  }
+  "event": "EVENT_ID",
+  "name": "VIP",
+  "description": "VIP access",
+  "price": 1000,
+  "quantity": 100,
+  "remaining": 100
 }
 ```
 
-### Get all events — GET `/events`
+- `quantity`: Initial ticket stock.
+- `remaining`: Currently available tickets.
+- Each event can have multiple ticket types.
+- TicketType owns all ticket prices and inventory.
+- A ticket type cannot be deleted if it has existing bookings or issued tickets.
+- Quantity cannot be reduced below the number of tickets already sold.
 
-Response:
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "EVENT_ID",
-      "title": "Music Festival",
-      "location": "Cairo",
-      "price": 500,
-      "availableTickets": 100
-    }
-  ]
-}
-```
+# 6. Booking APIs
 
-### Get one event — GET `/events/:id`
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/bookings` | Attendee |
+| GET | `/bookings/my-bookings` | Attendee |
+| GET | `/bookings/:id` | Booking Owner / Event Owner |
+| PUT | `/bookings/:id/cancel` | Booking Owner |
+| GET | `/events/:eventId/bookings` | Event Owner |
+| GET | `/events/:eventId/attendees` | Event Owner |
 
-Returns the details of one event.
-
-### Update event — PUT `/events/:id`
-
-Uses the same event fields as Create Event. The backend validates the updated information.
-
-### Delete event — DELETE `/events/:id`
-
-Deletes an event if the requesting organizer is authorized to do so.
-
-## 6. Booking APIs
-
-| Method | Endpoint | Purpose | Access |
-|---|---|---|---|
-| POST | `/bookings` | Book tickets | Attendee |
-| GET | `/bookings/my-bookings` | View my bookings | Attendee |
-| GET | `/bookings/:id` | View one booking | Authorized user |
-| PUT | `/bookings/:id/cancel` | Cancel a booking | Authorized user |
-| GET | `/events/:eventId/bookings` | View bookings for an event | Event owner / Organizer |
-
-### Create booking — POST `/bookings`
+### POST `/bookings`
 
 Request:
+
 ```json
 {
-  "eventId": "EVENT_ID",
+  "ticketTypeId": "TICKET_TYPE_ID",
   "quantity": 2
 }
 ```
 
 Response:
+
 ```json
 {
   "success": true,
-  "message": "Booking created successfully",
   "data": {
     "id": "BOOKING_ID",
     "eventId": "EVENT_ID",
+    "ticketTypeId": "TICKET_TYPE_ID",
     "quantity": 2,
-    "totalPrice": 1000,
+    "unitPrice": 1000,
+    "totalPrice": 2000,
     "status": "confirmed"
   }
 }
 ```
 
-The backend must check ticket availability before confirming a booking and updating the remaining ticket count.
+### Booking Rules
 
-## 7. User APIs
+1. Verify the ticket type exists.
+2. Retrieve its associated event.
+3. Verify the event is active.
+4. Verify sufficient ticket availability.
+5. Calculate total price using TicketType price.
+6. Atomically reserve the requested quantity.
+7. Create the booking.
+8. Generate individual tickets.
 
-| Method | Endpoint | Purpose | Access |
-|---|---|---|---|
-| GET | `/users/me` | View my profile | Authenticated |
-| PUT | `/users/me` | Update my profile | Authenticated |
+### Booking Status
 
-## 8. Standard response format
+- `confirmed`
+- `cancelled`
 
-Successful response:
+### Cancellation Rules
+
+- Change booking status to `cancelled`.
+- Mark its tickets as `cancelled`.
+- Restore inventory exactly once.
+- Use MongoDB transactions to maintain consistency.
+
+# 7. Ticket APIs
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/tickets/my-tickets` | Attendee |
+| GET | `/tickets/:id` | Authorized User |
+| GET | `/bookings/:id/tickets` | Booking Owner |
+| PUT | `/tickets/:id/check-in` | Event Owner |
+
+### Ticket Fields
+
+```json
+{
+  "ticketCode": "TICKET-12345",
+  "qrCode": "UNIQUE_QR_VALUE",
+  "booking": "BOOKING_ID",
+  "event": "EVENT_ID",
+  "attendee": "USER_ID",
+  "ticketType": "TICKET_TYPE_ID",
+  "status": "valid"
+}
+```
+
+- Generate one ticket per booked quantity.
+- Every ticket has a unique ticket code and QR code.
+
+### Ticket Status
+
+- `valid`
+- `used`
+- `cancelled`
+
+### Check-in Rules
+
+- Only the event's authorized organizer can check in tickets.
+- Only valid tickets can be checked in.
+- Already-used or cancelled tickets cannot be checked in again.
+
+# 8. Comments APIs
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/events/:id/comments` | Attendee |
+| GET | `/events/:id/comments` | Public |
+| GET | `/events/:id/comments/summary` | Public |
+
+### POST `/events/:id/comments`
+
+Request:
+
+```json
+{
+  "content": "Amazing event!"
+}
+```
+
+### Comment Fields
+
+- event
+- attendee
+- content
+- createdAt
+
+The summary endpoint returns an AI-generated summary of the event comments.
+
+# 9. Ratings APIs
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/events/:id/ratings` | Attendee |
+| GET | `/events/:id/ratings` | Public |
+
+### POST `/events/:id/ratings`
+
+Request:
+
+```json
+{
+  "rating": 5
+}
+```
+
+### Rating Fields
+
+- event
+- attendee
+- rating (1–5)
+- createdAt
+
+One rating per attendee per event.
+
+# 10. Flag APIs
+
+| Method | Endpoint | Access |
+|---|---|---|
+| POST | `/flags` | Authenticated |
+
+### POST `/flags`
+
+Request:
+
+```json
+{
+  "targetType": "organizer",
+  "targetId": "USER_ID",
+  "reason": "Inappropriate behavior"
+}
+```
+
+`targetType`:
+- `organizer`
+- `attendee`
+
+### Flag Fields
+
+- reporter
+- targetType
+- targetId
+- reason
+- status
+
+# 11. User APIs
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/users/me` | Authenticated |
+| PUT | `/users/me` | Authenticated |
+
+### User Fields
+
+- name
+- email
+- password
+- role
+
+Roles:
+- `organizer`
+- `attendee`
+
+# 12. Database Models
+
+### User
+- name
+- email
+- password
+- role
+
+### Event
+- title
+- description
+- category
+- location
+- venue
+- image
+- startDate
+- endDate
+- organizer
+- status
+
+### TicketType
+- event
+- name
+- description
+- price
+- quantity
+- remaining
+
+### Booking
+- attendee
+- event
+- ticketType
+- quantity
+- unitPrice
+- totalPrice
+- status
+
+### Ticket
+- ticketCode
+- qrCode
+- booking
+- event
+- attendee
+- ticketType
+- status
+
+### Comment
+- event
+- attendee
+- content
+- createdAt
+
+### Rating
+- event
+- attendee
+- rating
+- createdAt
+
+### Flag
+- reporter
+- targetType
+- targetId
+- reason
+- status
+
+# 13. Standard Response Format
+
+### Success
 
 ```json
 {
@@ -227,7 +447,7 @@ Successful response:
 }
 ```
 
-Error response:
+### Error
 
 ```json
 {
@@ -237,42 +457,64 @@ Error response:
 }
 ```
 
-## 9. HTTP status codes
+### HTTP Status Codes
 
-| Status | Meaning |
+| Code | Meaning |
 |---|---|
-| 200 | Request successful |
-| 201 | Resource created |
-| 400 | Invalid request data |
+| 200 | Success |
+| 201 | Created |
+| 400 | Invalid request |
 | 401 | Not authenticated |
 | 403 | Not authorized |
-| 404 | Resource not found |
-| 409 | Conflict, such as insufficient tickets |
-| 500 | Internal server error |
+| 404 | Not found |
+| 409 | Conflict / Insufficient tickets |
+| 500 | Server error |
 
-## 10. Responsibilities
+# 14. Backend Responsibilities
 
-**Backend team**
-- Implement the endpoints.
-- Validate incoming data.
-- Apply authentication and authorization.
-- Read and write data in MongoDB.
-- Return responses according to this contract.
+- Authentication and JWT generation.
+- Role and ownership authorization.
+- Event management.
+- TicketType management.
+- Atomic ticket inventory updates.
+- Booking and cancellation.
+- Individual ticket and QR generation.
+- Ticket check-in.
+- Comments and ratings.
+- AI comment summaries.
+- User flagging.
+- MongoDB transactions and validation.
 
-**Organizer frontend team**
-- Use the agreed event management endpoints.
-- Send requests using the agreed field names.
-- Display the responses and errors.
+# 15. Frontend Responsibilities
 
-**Attendee frontend team**
-- Use the agreed event browsing and booking endpoints.
-- Send requests using the agreed field names.
-- Display event and booking information.
+### Organizer App
+- Register/login.
+- Create, edit, and cancel events.
+- Manage ticket types.
+- View event bookings.
+- View attendees.
+- Check in tickets.
+- View comments and ratings.
 
-## 11. Important team agreement
+### Attendee App
+- Register/login.
+- Browse and search events.
+- Filter by category and date.
+- View event details and ticket types.
+- Book and cancel tickets.
+- View bookings and QR tickets.
+- Comment and rate events.
+- Report organizers.
 
-Before implementation, both frontend teams and the backend team must review this document.
+# 16. Implementation Rules
 
-Any change to an endpoint, field name, request format, or response format must be agreed upon and communicated to all teams.
+- `app.js` registers shared routes once.
+- Both frontends use the same API endpoints.
+- Controllers contain request-handling logic.
+- Models define MongoDB schemas.
+- Middleware handles authentication and authorization.
+- Booking and cancellation inventory operations use atomic updates and MongoDB transactions.
+- All teams follow this contract.
+- Any API change must be agreed upon before implementation.
 
-**Note:** This is the initial proposed contract. Authentication roles, organizer account creation, booking/payment behavior, event deletion rules, and cancellation/refund rules still need team approval. Payment processing is not included in this version.
+**Version 3.0 — Shared API Contract**
