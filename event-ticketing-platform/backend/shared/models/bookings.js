@@ -1,9 +1,31 @@
 
 const mongoose = require("mongoose");
 
+// Schema for individual ticket items
+const bookingItemSchema = new mongoose.Schema({
+  ticketType: {
+    type: String,
+    required: true,
+    enum: ["General", "VIP", "Regular", "Economy"]
+  },
+
+  quantity: {
+    type: Number,
+    required: true,
+    min: 1
+  },
+
+  price: {
+    type: Number,
+    required: true,
+    min: 0
+  }
+});
+
+// Main Booking Schema
 const bookingSchema = new mongoose.Schema(
   {
-    attendee: {
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true
@@ -15,10 +37,9 @@ const bookingSchema = new mongoose.Schema(
       required: true
     },
 
-    quantity: {
-      type: Number,
-      required: true,
-      min: 1
+    items: {
+      type: [bookingItemSchema],
+      required: true
     },
 
     totalPrice: {
@@ -29,8 +50,8 @@ const bookingSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["confirmed", "cancelled"],
-      default: "confirmed"
+      enum: ["pending", "confirmed", "cancelled"],
+      default: "pending"
     }
   },
   {
