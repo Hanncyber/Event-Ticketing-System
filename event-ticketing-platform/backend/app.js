@@ -1,3 +1,4 @@
+
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -10,25 +11,17 @@ const errorMiddleware = require("./shared/middleware/errorMiddleware");
 
 const app = express();
 
-const allowedOrigins = (
-    process.env.CLIENT_ORIGINS ||
-    "http://localhost:5173,http://localhost:5174"
-)
-    .split(",")
-    .map((origin) => origin.trim());
-
 // 1. Security middleware
+// Keep Helmet protection enabled for the API.
 const apiHelmet = helmet();
 
+// Swagger needs inline scripts to initialize its interface.
+// Disable only Content Security Policy on Swagger documentation.
 const swaggerHelmet = helmet({
-    contentSecurityPolicy: {
-        directives: {
-            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-            scriptSrc: ["'self'", "'unsafe-inline'"],
-        },
-    },
+    contentSecurityPolicy: false,
 });
 
+// Apply different Helmet configurations to the API and Swagger.
 app.use((req, res, next) => {
     const isSwagger =
         req.path === "/api-docs" ||
@@ -42,21 +35,30 @@ app.use((req, res, next) => {
 });
 
 // 2. CORS configuration
-app.use(cors({
-    origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        }
+const allowedOrigins = (
+    process.env.CLIENT_ORIGINS ||
+    "http://localhost:5173,http://localhost:5174"
+)
+    .split(",")
+    .map((origin) => origin.trim());
 
-        callback(
-            new AppError(
-                "Origin not allowed by CORS",
-                403,
-                "CORS_FORBIDDEN"
-            )
-        );
-    },
-}));
+app.use(
+    cors({
+        origin: (origin, callback) => {
+            if (!origin || allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+
+            callback(
+                new AppError(
+                    "Origin not allowed by CORS",
+                    403,
+                    "CORS_FORBIDDEN"
+                )
+            );
+        },
+    })
+);
 
 // 3. Parse JSON requests
 app.use(express.json({ limit: "1mb" }));
@@ -77,7 +79,7 @@ app.use(
 );
 
 // 6. API routes
-// We will mount authentication and organizer routes
+// Authentication and organizer routes will be mounted here
 // after their route files are implemented.
 
 // 7. Not-found middleware
@@ -94,4 +96,5 @@ app.use((req, res, next) => {
 // 8. Global error handler
 app.use(errorMiddleware);
 
+// Export the Express application
 module.exports = app;
