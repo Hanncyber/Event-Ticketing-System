@@ -1,12 +1,11 @@
 
 const mongoose = require("mongoose");
 
-// Schema for individual ticket items
 const bookingItemSchema = new mongoose.Schema({
   ticketType: {
-    type: String,
-    required: true,
-    enum: ["General", "VIP", "Regular", "Economy"]
+  type: String,
+  required: true,
+  trim: true
   },
 
   quantity: {

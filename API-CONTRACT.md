@@ -1,6 +1,6 @@
 # Event Ticketing Platform – API Contract
 
-**Version:** 5.0  
+**Version:** 5.1  
 **Base URL:** `http://localhost:5000/api`  
 **Architecture:** One shared Express backend, two React frontends, one MongoDB database.
 
@@ -411,11 +411,11 @@ Request:
   "event": "EVENT_ID",
   "items": [
     {
-      "ticketType": "EVENT_TICKET_TYPE_ID",
+      "ticketType": "General",
       "quantity": 2
     },
     {
-      "ticketType": "EVENT_VIP_TYPE_ID",
+      "ticketType": "VIP",
       "quantity": 1
     }
   ]
@@ -431,10 +431,10 @@ Backend responsibilities:
 1. Verify the attendee's identity.
 2. Find the requested event.
 3. Verify that the event is active.
-4. Validate each ticket type ID against the event's embedded ticket types.
+4. Validate each ticket type name against the event's embedded `ticketTypes` array.
 5. Check available inventory.
-6. Retrieve ticket prices from the database.
-7. Calculate the total price.
+6. Retrieve the matching ticket type's price from the event document. The frontend must not supply or override this price.
+7. Calculate the total price using the database prices and requested quantities.
 8. Create the Booking document.
 9. Generate one individual Ticket document per purchased ticket.
 10. Update the event's `sold` quantities safely.
@@ -451,26 +451,38 @@ Example response:
       "_id": "BOOKING_ID",
       "user": "USER_ID",
       "event": "EVENT_ID",
+      "items": [
+        {
+          "ticketType": "General",
+          "quantity": 2,
+          "price": 150
+        },
+        {
+          "ticketType": "VIP",
+          "quantity": 1,
+          "price": 300
+        }
+      ],
       "totalPrice": 600,
       "status": "confirmed"
     },
     "tickets": [
       {
         "_id": "TICKET_1",
-        "ticketCode": "UNIQUE_CODE_001",
-        "ticketType": "EVENT_TICKET_TYPE_ID",
+        "qrCode": "QR_CODE_VALUE_001",
+        "ticketType": "General",
         "status": "valid"
       },
       {
         "_id": "TICKET_2",
-        "ticketCode": "UNIQUE_CODE_002",
-        "ticketType": "EVENT_TICKET_TYPE_ID",
+        "qrCode": "QR_CODE_VALUE_002",
+        "ticketType": "General",
         "status": "valid"
       },
       {
         "_id": "TICKET_3",
-        "ticketCode": "UNIQUE_CODE_003",
-        "ticketType": "EVENT_VIP_TYPE_ID",
+        "qrCode": "QR_CODE_VALUE_003",
+        "ticketType": "VIP",
         "status": "valid"
       }
     ]
@@ -533,7 +545,7 @@ Base path: `/api/tickets`
 
 A Ticket represents one individual entry pass.
 
-Each ticket has a unique `ticketCode` used for QR generation and validation.
+Each ticket has a unique `qrCode` used for QR generation and validation. The QR code value is stored in the `qrCode` field.
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
@@ -559,7 +571,7 @@ Optional filters:
 **GET** `/api/tickets/:id`
 
 Returns:
-- Ticket code.
+- QR code value (`qrCode`).
 - Booking ID.
 - Event information.
 - Attendee information, subject to authorization.
@@ -574,13 +586,13 @@ Request:
 
 ```json
 {
-  "ticketCode": "UNIQUE_CODE_001"
+  "qrCode": "QR_CODE_VALUE_001"
 }
 ```
 
 Backend checks:
 
-1. Ticket code exists.
+1. The submitted `qrCode` matches an existing ticket.
 2. Ticket is associated with a valid booking.
 3. Event is not cancelled.
 4. Ticket status is `valid`.
@@ -596,9 +608,9 @@ Response:
   "data": {
     "ticket": {
       "_id": "TICKET_ID",
-      "ticketCode": "UNIQUE_CODE_001",
+      "qrCode": "QR_CODE_VALUE_001",
       "status": "valid",
-      "ticketType": "EVENT_TICKET_TYPE_ID"
+      "ticketType": "General"
     }
   }
 }
@@ -718,7 +730,19 @@ Only the review owner can delete it.
 
 Base path: `/api/flags`
 
-The Flag model allows users to report other users in connection with an event.
+The Flag model allows an authenticated user to report another user in connection with an event.
+
+The current `Flag.js` model contains these required fields:
+
+| Field | Type | Reference / Rules |
+|---|---|---|
+| `flaggedBy` | ObjectId | Required; references `User`; set by the backend from `req.user._id` |
+| `flaggedUser` | ObjectId | Required; references `User`; the user being reported |
+| `event` | ObjectId | Required; references `Event` |
+| `type` | String | Required; must match one of the allowed report types below |
+| `reason` | String | Required; trimmed before storage |
+
+The model uses Mongoose timestamps (`createdAt` and `updatedAt`). It does not currently define a moderation `status` field.
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
@@ -750,9 +774,11 @@ Available types:
 - `spam`
 - `other`
 
-The backend automatically sets `flaggedBy` from `req.user._id`.
+The backend automatically sets `flaggedBy` from `req.user._id`; it must not accept a reporter ID supplied by the frontend.
 
-The backend should verify that both users and the event exist.
+The backend should verify that `flaggedUser` and `event` exist, and validate `type` against the enum. `reason` is required and trimmed by the model. Users cannot report themselves.
+
+The `Flag` model is imported from `../models/Flag`.
 
 ## 8.2 View Reports
 
@@ -760,7 +786,7 @@ The backend should verify that both users and the event exist.
 
 Requires an authorized moderation role.
 
-The current User model has no admin role, and the Flag model has no moderation status. These endpoints require additional schema and authorization decisions before implementation.
+The current User model has no admin role, and the current `Flag.js` model has no moderation status field. Therefore, report-listing and status-update endpoints are not part of the currently supported implementation. Add an authorized moderation role and a status field to the schema before implementing those operations.
 
 ---
 
@@ -810,21 +836,22 @@ The platform uses the following relationships:
 3. Organizers can modify only their own events.
 4. Attendees can only book active events.
 5. Booking quantities must be greater than zero.
-6. Ticket prices must come from the Event model.
-7. Total booking price must be calculated by the backend.
-8. One booking can generate multiple individual tickets.
-9. Each ticket must have a unique ticket code.
-10. Tickets cannot be checked in more than once.
-11. Cancelled bookings must not be used for entry.
-12. Ticket inventory must be updated atomically.
-13. Inventory cannot become negative or exceed the configured quantity.
-14. Attendees can access only their own bookings and tickets.
-15. Organizers can view bookings and validate tickets only for their own events.
-16. One attendee can review an event only once.
-17. Review ratings must be between 1 and 5.
-18. Users cannot report themselves.
-19. Cancelled events must not accept new bookings.
-20. Sensitive information such as passwords must never be exposed.
+6. Ticket type names must be unique within an event. Booking requests identify a ticket type by its name (for example, `General` or `VIP`).
+7. Ticket prices must come from the Event model.
+8. Total booking price must be calculated by the backend.
+9. One booking can generate multiple individual tickets.
+10. Each ticket must have a unique `qrCode` value.
+11. Tickets cannot be checked in more than once.
+12. Cancelled bookings must not be used for entry.
+13. Ticket inventory must be updated atomically.
+14. Inventory cannot become negative or exceed the configured quantity.
+15. Attendees can access only their own bookings and tickets.
+16. Organizers can view bookings and validate tickets only for their own events.
+17. One attendee can review an event only once.
+18. Review ratings must be between 1 and 5.
+19. Users cannot report themselves.
+20. Cancelled events must not accept new bookings.
+21. Sensitive information such as passwords must never be exposed.
 
 ---
 
@@ -859,7 +886,7 @@ backend/
 │   └── db.js
 │
 ├── models/
-│   ├── users.js
+│   ├── User.js
 │   ├── Event.js
 │   ├── Booking.js
 │   ├── Ticket.js
@@ -916,4 +943,4 @@ Important implementation dependencies:
 4. Event and user models must exist before reviews and flags.
 5. Authorization must be tested for both attendee and organizer accounts.
 
-**End of API Contract – Version 5.0**
+**End of API Contract – Version 5.1**
