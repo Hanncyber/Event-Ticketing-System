@@ -7,7 +7,6 @@
 **Frontends:** Organizer React + Attendee React
 
 ---
-
 ## 1. Purpose
 
 This document defines how the Organizer frontend and Attendee frontend communicate with the shared backend.
@@ -47,11 +46,11 @@ Both frontends use the same backend.
 
 ## 4. Authentication APIs
 
-| Method | Endpoint | Purpose | Access |
-|---|---|---|---|
-| POST | `/auth/register` | Create an account | Public |
-| POST | `/auth/login` | Log in | Public |
-| GET | `/auth/me` | Get logged-in user | Authenticated |
+| Method| Endpoint         | Purpose            | Access |
+|---|---|---               |---                 |
+| POST  | `/auth/register` | Create an account  | Public |
+| POST  | `/auth/login`    | Log in             | Public |
+| GET   | `/auth/me`       | Get logged-in user | Authenticated |
 
 ### Register — POST `/auth/register`
 
@@ -113,11 +112,11 @@ Response:
 
 These APIs are shared between the Organizer and Attendee frontends.
 
-| Method | Endpoint | Purpose | Access |
-|---     |---        |---|---|
-| POST   | `/events` | Create an event | Organizer |
-| GET    | `/events` | Get all available events | Public |
-| GET    | `/events/:id` | Get one event | Public |
+| Method | Endpoint      | Purpose         | Access |
+|---     |---            |---|---|
+| POST   | `/events`     | Create an event | Organizer |
+| GET    | `/events`     | Get all available events | Public |
+| GET    | `/events/:id` | Get one event   | Public |
 | PUT    | `/events/:id` | Update an event | Event owner / Organizer |
 | DELETE | `/events/:id` | Delete an event | Event owner / Organizer |
 
@@ -202,11 +201,11 @@ Examples:
 
 These are examples, not mandatory fixed categories. Organizers define the categories available for their events.
 
-| Method | Endpoint                        | Purpose              | Access |
-|---     |---                              |---                   |---|
+| Method | Endpoint                        | Purpose              | Access                  |
+|---     |---                              |---                   |---                      |
 | POST   | `/events/:eventId/ticket-types` | Create a ticket type | Event owner / Organizer |
-| GET    | `/events/:eventId/ticket-types` | Get ticket types for an event | Public |
-| GET    | `/ticket-types/:id`             | Get one ticket type  | Public |
+| GET    | `/events/:eventId/ticket-types` | Get ticket types for an event | Public         |
+| GET    | `/ticket-types/:id`             | Get one ticket type  | Public                  |
 | PUT    | `/ticket-types/:id`             | Update a ticket type | Event owner / Organizer |
 | DELETE | `/ticket-types/:id`             | Delete a ticket type | Event owner / Organizer |
 
@@ -275,9 +274,9 @@ Deletes a ticket type if it has no existing bookings or issued tickets.
 ## 7. Booking APIs
 
 | Method                         | Endpoint               | Purpose | Access |
-|---                             |---                     |---       |---|
-| POST | `/bookings`             | Book tickets           | Attendee |
-| GET  | `/bookings/my-bookings` | View my bookings       | Attendee |
+|---                             |---                     |---            |---|
+| POST | `/bookings`             | Book tickets           | Attendee        |
+| GET  | `/bookings/my-bookings` | View my bookings       | Attendee        |
 | GET  | `/bookings/:id`         | View one booking       | Authorized user |
 | PUT  | `/bookings/:id/cancel`  | Cancel a booking       | Authorized user |
 | GET  | `/events/:eventId/bookings`| View bookings for an event | Event owner / Organizer |
