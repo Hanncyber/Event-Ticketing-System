@@ -1,4 +1,3 @@
-
 const express = require("express");
 const router = express.Router();
 
@@ -65,7 +64,7 @@ router.post(
  * @swagger
  * /auth/login:
  *   post:
- *     summary: Login an existing user
+ *     summary: Login to an existing account
  *     tags: [Authentication]
  *     requestBody:
  *       required: true
@@ -85,11 +84,11 @@ router.post(
  *                 example: password123
  *     responses:
  *       200:
- *         description: Login successful. Returns JWT token and user details.
+ *         description: Login successful
  *       400:
- *         description: Validation failed
+ *         description: Invalid request data
  *       401:
- *         description: Invalid email or password
+ *         description: Invalid credentials
  */
 router.post(
     "/login",
@@ -107,9 +106,9 @@ router.post(
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Current user returned successfully
+ *         description: Authenticated user retrieved successfully
  *       401:
- *         description: Authentication required or token invalid
+ *         description: Authentication required or invalid token
  */
 router.get(
     "/me",
