@@ -37,3 +37,4 @@ app.use((req, res, next) => {
 app.use(errorMiddleware);
 
 module.exports = app;
+app.use("/api/auth", require("./shared/routes/authRoutes"));
