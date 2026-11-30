@@ -7,21 +7,28 @@ const swaggerUi = require("swagger-ui-express");
 const swaggerSpec = require("./shared/config/swagger");
 
 const AppError = require("./shared/utils/AppError");
-const errorMiddleware = require("./shared/middleware/errorMiddleware");
+
+const errorMiddleware = require(
+    "./shared/middleware/errorMiddleware"
+);
+
+// Authentication routes
+const authRoutes = require("./shared/routes/authRoutes");
 
 const app = express();
 
-// 1. Security middleware
-// Keep Helmet protection enabled for the API.
+// =======================================
+// 1. SECURITY MIDDLEWARE
+// =======================================
+
 const apiHelmet = helmet();
 
 // Swagger needs inline scripts to initialize its interface.
-// Disable only Content Security Policy on Swagger documentation.
+// Disable CSP only for Swagger documentation.
 const swaggerHelmet = helmet({
     contentSecurityPolicy: false,
 });
 
-// Apply different Helmet configurations to the API and Swagger.
 app.use((req, res, next) => {
     const isSwagger =
         req.path === "/api-docs" ||
@@ -34,7 +41,10 @@ app.use((req, res, next) => {
     );
 });
 
-// 2. CORS configuration
+// =======================================
+// 2. CORS CONFIGURATION
+// =======================================
+
 const allowedOrigins = (
     process.env.CLIENT_ORIGINS ||
     "http://localhost:5173,http://localhost:5174"
@@ -60,10 +70,16 @@ app.use(
     })
 );
 
-// 3. Parse JSON requests
+// =======================================
+// 3. BODY PARSER
+// =======================================
+
 app.use(express.json({ limit: "1mb" }));
 
-// 4. Health check
+// =======================================
+// 4. HEALTH CHECK
+// =======================================
+
 app.get("/api/health", (req, res) => {
     res.status(200).json({
         success: true,
@@ -71,18 +87,31 @@ app.get("/api/health", (req, res) => {
     });
 });
 
-// 5. Swagger documentation
+// =======================================
+// 5. SWAGGER DOCUMENTATION
+// =======================================
+
 app.use(
     "/api-docs",
     swaggerUi.serve,
     swaggerUi.setup(swaggerSpec)
 );
 
-// 6. API routes
-// Authentication and organizer routes will be mounted here
-// after their route files are implemented.
+// =======================================
+// 6. API ROUTES
+// =======================================
 
-// 7. Not-found middleware
+// Shared authentication routes
+app.use("/api/auth", authRoutes);
+
+// Other routes will be added here later:
+// app.use("/api/organizer", organizerRoutes);
+// app.use("/api/attendee", attendeeRoutes);
+
+// =======================================
+// 7. NOT FOUND MIDDLEWARE
+// =======================================
+
 app.use((req, res, next) => {
     next(
         new AppError(
@@ -93,8 +122,14 @@ app.use((req, res, next) => {
     );
 });
 
-// 8. Global error handler
+// =======================================
+// 8. GLOBAL ERROR HANDLER
+// =======================================
+
 app.use(errorMiddleware);
 
-// Export the Express application
+// =======================================
+// 9. EXPORT APPLICATION
+// =======================================
+
 module.exports = app;

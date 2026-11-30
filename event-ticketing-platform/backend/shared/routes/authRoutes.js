@@ -27,6 +27,7 @@ const requireAuth = require("../middleware/authMiddleware");
  * /auth/register:
  *   post:
  *     summary: Register a new attendee
+ *     summary: Register a new attendee
  *     tags: [Authentication]
  *     requestBody:
  *       required: true
@@ -52,7 +53,7 @@ const requireAuth = require("../middleware/authMiddleware");
  *       201:
  *         description: User registered successfully
  *       400:
- *         description: Invalid request data
+ *         description: Validation failed
  *       409:
  *         description: Email already exists
  */
