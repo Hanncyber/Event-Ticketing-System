@@ -1,520 +1,258 @@
-# Event Ticketing System — Shared API Contract
 
-**Version:** 3.0  
-**Backend:** Node.js + Express  
-**Database:** MongoDB + Mongoose  
-**Frontends:** Organizer React + Attendee React
+# Event Ticketing Platform API Contract
 
-**Base URL:** `http://localhost:5000/api`
+**Status:** Source-aligned implementation snapshot  
+**Base URL:** `http://localhost:5000`  
+**API prefix:** `/api`
 
----
+This document describes routes and data structures present in the current backend source. A Mongoose model or controller does not by itself mean an API endpoint is available.
 
-# 1. Architecture
+## 1. Runtime status
 
-- One shared Express backend.
-- One shared MongoDB database.
-- Organizer frontend: `localhost:5173`
-- Attendee frontend: `localhost:5174`
-- Backend: `localhost:5000`
+The backend entry point is `server.js`. It loads environment variables, requires `JWT_SECRET`, connects to MongoDB using `MONGO_URI`, and then starts the Express app.
 
-Request flow:
+The current app cannot load because `app.js` imports `shared/utils/AppError.js`, which is not present. Auth-related modules also import missing utility modules, including `asyncHandler.js`. Resolve these missing imports before treating any route as runnable.
 
-`Frontend → app.js → Routes → Controllers → Models → MongoDB`
+The app installs Helmet, CORS, and JSON parsing with a 1 MB request-body limit. CORS allows the origins in `CLIENT_ORIGINS`, defaulting to `http://localhost:5173` and `http://localhost:5174`. Requests without an Origin header are allowed.
 
-Both frontends use the same endpoints. Authentication, roles, and ownership control access.
+## 2. Routes declared in the app
 
-# 2. General API Rules
+| Method | Path | Source status |
+|---      |---|---                                   |
+| `GET` | `/api/health` | Declared in `app.js`; returns a health response if the app can start.  |
+| `GET` | `/api-docs` | Swagger UI is mounted here; this is outside the `/api` prefix. |
+| Any unmatched request | Any path | Intended to return a `404` error. |
 
-- All requests and responses use JSON.
-- Protected endpoints require JWT authentication.
-- Authentication header: `Authorization: Bearer <token>`
-- Database IDs use MongoDB ObjectIds.
-- Prices use numbers.
-- All timestamps use ISO 8601.
-- Successful and error responses follow Section 13.
+### Health check
 
-# 3. Authentication APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/auth/register` | Public |
-| POST | `/auth/login` | Public |
-| GET | `/auth/me` | Authenticated |
-
-### POST `/auth/register`
-
-Request:
-
-```json
-{
-  "name": "Sara Ahmed",
-  "email": "sara@example.com",
-  "password": "password123"
-}
-```
-
-- Normal registration creates an `attendee` account.
-- Organizer accounts require an approved creation process.
+**GET** `/api/health`
 
 Response:
 
 ```json
 {
   "success": true,
-  "data": {
-    "id": "USER_ID",
-    "name": "Sara Ahmed",
-    "email": "sara@example.com",
-    "role": "attendee"
-  }
+  "message": "API is working"
 }
-```
 
-### POST `/auth/login`
+This handler does not check MongoDB connectivity; it only responds from the Express app.
 
-Request:
+3. Authentication source status
 
-```json
-{
-  "email": "sara@example.com",
-  "password": "password123"
-}
-```
+Authentication services, a controller, middleware, and a route file exist, but the current route wiring does not expose a working authentication API:
 
-Response:
+• authRoutes.js declares only POST /register, with a placeholder handler that sends no response.
+• app.js registers the not-found and error handlers before mounting /api/auth. The auth route mount therefore comes too late to receive requests.
+• The auth controller’s register, login, and me functions are not connected to routes.
+• No active login or current-user routes are declared.
 
-```json
-{
-  "success": true,
-  "data": {
-    "token": "JWT_TOKEN",
-    "user": {
-      "id": "USER_ID",
-      "name": "Sara Ahmed",
-      "role": "attendee"
-    }
-  }
-}
-```
+Accordingly, the paths below are not currently usable API endpoints:
 
-# 4. Event APIs
+┌────────┬────────────────────┬───────────────────────────────────────────────────────────────────────────────┐
+│ Method │ Path               │ Current status                                                                │
+├────────┼────────────────────┼───────────────────────────────────────────────────────────────────────────────┤
+│ POST   │ /api/auth/register │ Declared by a placeholder route, but unreachable and has no response handler. │
+├────────┼────────────────────┼───────────────────────────────────────────────────────────────────────────────┤
+│ POST   │ /api/auth/login    │ Controller exists; no route is declared.                                      │
+├────────┼────────────────────┼───────────────────────────────────────────────────────────────────────────────┤
+│ GET    │ /api/auth/me       │ Controller exists; no route is declared.                                      │
+└────────┴────────────────────┴───────────────────────────────────────────────────────────────────────────────┘
 
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/events` | Organizer |
-| GET | `/events` | Public |
-| GET | `/events/:id` | Public |
-| PUT | `/events/:id` | Event Owner |
-| PATCH | `/events/:id/cancel` | Event Owner |
+Auth controller behavior (not an active endpoint contract)
 
-### Event Fields
+The controller code currently produces these response shapes if it is wired and its dependencies are available:
 
-```json
-{
-  "title": "Music Festival",
-  "description": "Live music event",
-  "category": "Music",
-  "location": "Cairo",
-  "venue": "Cairo Stadium",
-  "image": "IMAGE_URL",
-  "startDate": "2027-01-15T18:00:00.000Z",
-  "endDate": "2027-01-15T23:00:00.000Z",
-  "organizer": "USER_ID",
-  "status": "active"
-}
-```
+• Registration: HTTP 201, { "success": true, "data": { "user": ... } }
+• Login: HTTP 200, { "success": true, "data": { "token": "...", "user": ... } }
+• Current user: HTTP 200, { "success": true, "data": { "user": ... } }
 
-Event status:
-- `active`
-- `cancelled`
-- `completed`
+The public-user object uses id, name, email, and role—not _id. Registration forces the role to attendee, regardless of a submitted role. Passwords are hashed before storage. Login tokens use HS256 and expire according to JWT_EXPIRES_IN, defaulting to seven days.
 
-### GET `/events`
+The auth middleware expects Authorization: Bearer <token>, verifies the token, loads the user from MongoDB, and assigns the user to req.user. It is not currently mounted on any API route.
 
-Query parameters:
+4. Error response behavior
 
-`/events?search=music&category=Music&date=2027-01-15`
+The configured error middleware returns this shape:
 
-- `search`: Search event title or description.
-- `category`: Filter by category.
-- `date`: Filter by event date.
-
-# 5. TicketType APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/events/:eventId/ticket-types` | Event Owner |
-| GET | `/events/:eventId/ticket-types` | Public |
-| GET | `/ticket-types/:id` | Public |
-| PUT | `/ticket-types/:id` | Event Owner |
-| DELETE | `/ticket-types/:id` | Event Owner |
-
-### TicketType Fields
-
-```json
-{
-  "event": "EVENT_ID",
-  "name": "VIP",
-  "description": "VIP access",
-  "price": 1000,
-  "quantity": 100,
-  "remaining": 100
-}
-```
-
-- `quantity`: Initial ticket stock.
-- `remaining`: Currently available tickets.
-- Each event can have multiple ticket types.
-- TicketType owns all ticket prices and inventory.
-- A ticket type cannot be deleted if it has existing bookings or issued tickets.
-- Quantity cannot be reduced below the number of tickets already sold.
-
-# 6. Booking APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/bookings` | Attendee |
-| GET | `/bookings/my-bookings` | Attendee |
-| GET | `/bookings/:id` | Booking Owner / Event Owner |
-| PUT | `/bookings/:id/cancel` | Booking Owner |
-| GET | `/events/:eventId/bookings` | Event Owner |
-| GET | `/events/:eventId/attendees` | Event Owner |
-
-### POST `/bookings`
-
-Request:
-
-```json
-{
-  "ticketTypeId": "TICKET_TYPE_ID",
-  "quantity": 2
-}
-```
-
-Response:
-
-```json
-{
-  "success": true,
-  "data": {
-    "id": "BOOKING_ID",
-    "eventId": "EVENT_ID",
-    "ticketTypeId": "TICKET_TYPE_ID",
-    "quantity": 2,
-    "unitPrice": 1000,
-    "totalPrice": 2000,
-    "status": "confirmed"
-  }
-}
-```
-
-### Booking Rules
-
-1. Verify the ticket type exists.
-2. Retrieve its associated event.
-3. Verify the event is active.
-4. Verify sufficient ticket availability.
-5. Calculate total price using TicketType price.
-6. Atomically reserve the requested quantity.
-7. Create the booking.
-8. Generate individual tickets.
-
-### Booking Status
-
-- `confirmed`
-- `cancelled`
-
-### Cancellation Rules
-
-- Change booking status to `cancelled`.
-- Mark its tickets as `cancelled`.
-- Restore inventory exactly once.
-- Use MongoDB transactions to maintain consistency.
-
-# 7. Ticket APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| GET | `/tickets/my-tickets` | Attendee |
-| GET | `/tickets/:id` | Authorized User |
-| GET | `/bookings/:id/tickets` | Booking Owner |
-| PUT | `/tickets/:id/check-in` | Event Owner |
-
-### Ticket Fields
-
-```json
-{
-  "ticketCode": "TICKET-12345",
-  "qrCode": "UNIQUE_QR_VALUE",
-  "booking": "BOOKING_ID",
-  "event": "EVENT_ID",
-  "attendee": "USER_ID",
-  "ticketType": "TICKET_TYPE_ID",
-  "status": "valid"
-}
-```
-
-- Generate one ticket per booked quantity.
-- Every ticket has a unique ticket code and QR code.
-
-### Ticket Status
-
-- `valid`
-- `used`
-- `cancelled`
-
-### Check-in Rules
-
-- Only the event's authorized organizer can check in tickets.
-- Only valid tickets can be checked in.
-- Already-used or cancelled tickets cannot be checked in again.
-
-# 8. Comments APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/events/:id/comments` | Attendee |
-| GET | `/events/:id/comments` | Public |
-| GET | `/events/:id/comments/summary` | Public |
-
-### POST `/events/:id/comments`
-
-Request:
-
-```json
-{
-  "content": "Amazing event!"
-}
-```
-
-### Comment Fields
-
-- event
-- attendee
-- content
-- createdAt
-
-The summary endpoint returns an AI-generated summary of the event comments.
-
-# 9. Ratings APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/events/:id/ratings` | Attendee |
-| GET | `/events/:id/ratings` | Public |
-
-### POST `/events/:id/ratings`
-
-Request:
-
-```json
-{
-  "rating": 5
-}
-```
-
-### Rating Fields
-
-- event
-- attendee
-- rating (1–5)
-- createdAt
-
-One rating per attendee per event.
-
-# 10. Flag APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/flags` | Authenticated |
-
-### POST `/flags`
-
-Request:
-
-```json
-{
-  "targetType": "organizer",
-  "targetId": "USER_ID",
-  "reason": "Inappropriate behavior"
-}
-```
-
-`targetType`:
-- `organizer`
-- `attendee`
-
-### Flag Fields
-
-- reporter
-- targetType
-- targetId
-- reason
-- status
-
-# 11. User APIs
-
-| Method | Endpoint | Access |
-|---|---|---|
-| GET | `/users/me` | Authenticated |
-| PUT | `/users/me` | Authenticated |
-
-### User Fields
-
-- name
-- email
-- password
-- role
-
-Roles:
-- `organizer`
-- `attendee`
-
-# 12. Database Models
-
-### User
-- name
-- email
-- password
-- role
-
-### Event
-- title
-- description
-- category
-- location
-- venue
-- image
-- startDate
-- endDate
-- organizer
-- status
-
-### TicketType
-- event
-- name
-- description
-- price
-- quantity
-- remaining
-
-### Booking
-- attendee
-- event
-- ticketType
-- quantity
-- unitPrice
-- totalPrice
-- status
-
-### Ticket
-- ticketCode
-- qrCode
-- booking
-- event
-- attendee
-- ticketType
-- status
-
-### Comment
-- event
-- attendee
-- content
-- createdAt
-
-### Rating
-- event
-- attendee
-- rating
-- createdAt
-
-### Flag
-- reporter
-- targetType
-- targetId
-- reason
-- status
-
-# 13. Standard Response Format
-
-### Success
-
-```json
-{
-  "success": true,
-  "message": "Operation successful",
-  "data": {}
-}
-```
-
-### Error
-
-```json
 {
   "success": false,
-  "message": "Something went wrong",
-  "errors": []
+  "message": "Error description",
+  "code": "ERROR_CODE"
 }
-```
 
-### HTTP Status Codes
+The middleware maps these error types:
 
-| Code | Meaning |
-|---|---|
-| 200 | Success |
-| 201 | Created |
-| 400 | Invalid request |
-| 401 | Not authenticated |
-| 403 | Not authorized |
-| 404 | Not found |
-| 409 | Conflict / Insufficient tickets |
-| 500 | Server error |
+┌───────────────────────────┬────────┬──────────────────┐
+│ Condition                 │ Status │ Code             │
+├───────────────────────────┼────────┼──────────────────┤
+│ CORS origin rejected      │    403 │ CORS_FORBIDDEN   │
+├───────────────────────────┼────────┼──────────────────┤
+│ Unmatched route           │    404 │ NOT_FOUND        │
+├───────────────────────────┼────────┼──────────────────┤
+│ Mongoose validation error │    400 │ VALIDATION_ERROR │
+├───────────────────────────┼────────┼──────────────────┤
+│ Invalid MongoDB ObjectId  │    400 │ INVALID_ID       │
+├───────────────────────────┼────────┼──────────────────┤
+│ Duplicate MongoDB key     │    409 │ DUPLICATE        │
+├───────────────────────────┼────────┼──────────────────┤
+│ Missing auth token        │    401 │ NO_TOKEN         │
+├───────────────────────────┼────────┼──────────────────┤
+│ Expired JWT               │    401 │ TOKEN_EXPIRED    │
+├───────────────────────────┼────────┼──────────────────┤
+│ Invalid JWT               │    401 │ TOKEN_INVALID    │
+├───────────────────────────┼────────┼──────────────────┤
+│ Malformed JSON            │    400 │ INVALID_JSON     │
+├───────────────────────────┼────────┼──────────────────┤
+│ Other unexpected error    │    500 │ INTERNAL_ERROR   │
+└───────────────────────────┴────────┴──────────────────┘
 
-# 14. Backend Responsibilities
+These mappings describe the middleware source; missing utility imports currently prevent the app from starting.
 
-- Authentication and JWT generation.
-- Role and ownership authorization.
-- Event management.
-- TicketType management.
-- Atomic ticket inventory updates.
-- Booking and cancellation.
-- Individual ticket and QR generation.
-- Ticket check-in.
-- Comments and ratings.
-- AI comment summaries.
-- User flagging.
-- MongoDB transactions and validation.
+5. Data models present
 
-# 15. Frontend Responsibilities
+The following are persistence schemas, not evidence that corresponding HTTP endpoints are implemented.
 
-### Organizer App
-- Register/login.
-- Create, edit, and cancel events.
-- Manage ticket types.
-- View event bookings.
-- View attendees.
-- Check in tickets.
-- View comments and ratings.
+User
 
-### Attendee App
-- Register/login.
-- Browse and search events.
-- Filter by category and date.
-- View event details and ticket types.
-- Book and cancel tickets.
-- View bookings and QR tickets.
-- Comment and rate events.
-- Report organizers.
+shared/models/users.js
 
-# 16. Implementation Rules
+• name: required string
+• email: required, unique, lowercase, trimmed string
+• password: required string, excluded from normal query results by default
+• role: attendee or organizer; defaults to attendee
+• Mongoose timestamps enabled
 
-- `app.js` registers shared routes once.
-- Both frontends use the same API endpoints.
-- Controllers contain request-handling logic.
-- Models define MongoDB schemas.
-- Middleware handles authentication and authorization.
-- Booking and cancellation inventory operations use atomic updates and MongoDB transactions.
-- All teams follow this contract.
-- Any API change must be agreed upon before implementation.
+Event
 
-**Version 3.0 — Shared API Contract**
+shared/models/events.js
+
+• title, category, date, venue, and organizer: required
+• description and imageUrl: default to an empty string
+• organizer: reference to User
+• status: active, cancelled, or completed; defaults to active
+• ticketTypes: embedded subdocuments with name, price, quantity, and sold
+• Ticket prices and quantities cannot be negative; sold cannot exceed quantity
+• At least one ticket type is required
+
+Booking
+
+shared/models/bookings.js
+
+• References to user and event
+• items: ticket type, quantity, and price
+• totalPrice: required and non-negative
+• status: pending, confirmed, or cancelled; defaults to pending
+• Mongoose timestamps enabled
+
+Ticket
+
+shared/models/tickets.js
+
+• References to booking, event, and user
+• ticketType and unique qrCode
+• status: valid, used, or cancelled; defaults to valid
+
+Review
+
+shared/models/reviews.js
+
+• References to event and user
+• rating: required, from 1 to 5
+• Optional comment, maximum 1,000 characters
+• Unique index on { event, user }
+
+Flag
+
+shared/models/flags.js
+
+• References to flaggedBy, flaggedUser, and event
+• type: misrepresented_event, inappropriate_content, fraud, spam, or other
+• Required, trimmed reason
+• Mongoose timestamps enabled
+• No moderation status field is defined
+
+6. Other API areas
+
+The backend tree contains attendee and organizer route, controller, service, and validator files for events, bookings, tickets, and organizer/attendee management. The current source does not declare working routes in those areas. Review and flag schemas exist, but no corresponding routes are mounted.
+
+Therefore, the following paths from the previous contract are not part of the current API: /api/users, /api/events, /api/bookings, /api/tickets, /api/flags, and event review routes.
+
+7. Backend folder structure
+
+event-ticketing-platform/backend/
+├── app.js
+├── server.js
+├── package.json
+├── package-lock.json
+├── attendee/
+│   ├── controllers/
+│   │   ├── bookingController.js
+│   │   ├── eventController.js
+│   │   └── ticketController.js
+│   ├── routes/
+│   │   ├── bookingRoutes.js
+│   │   ├── eventRoutes.js
+│   │   └── ticketRoutes.js
+│   ├── services/
+│   │   ├── bookingService.js
+│   │   ├── eventService.js
+│   │   └── ticketService.js
+│   └── validators/
+│       └── bookingValidator.js
+├── organizer/
+│   ├── controllers/
+│   │   ├── attendeeController.js
+│   │   ├── eventController.js
+│   │   ├── organizerController.js
+│   │   └── ticketController.js
+│   ├── routes/
+│   │   ├── attendeeRoutes.js
+│   │   ├── eventRoutes.js
+│   │   ├── organizerRoutes.js
+│   │   └── ticketRoutes.js
+│   ├── services/
+│   │   ├── attendeeService.js
+│   │   ├── eventService.js
+│   │   ├── organizerService.js
+│   │   └── ticketService.js
+│   └── validators/
+│       ├── eventValidator.js
+│       └── ticketValidator.js
+└── shared/
+    ├── config/
+    │   ├── database.js
+    │   └── swagger.js
+    ├── controllers/
+    │   └── authController.js
+    ├── middleware/
+    │   ├── authMiddleware.js
+    │   ├── errorMiddleware.js
+    │   └── roleMiddleware.js
+    ├── models/
+    │   ├── bookings.js
+    │   ├── events.js
+    │   ├── flags.js
+    │   ├── reviews.js
+    │   ├── tickets.js
+    │   └── users.js
+    ├── routes/
+    │   └── authRoutes.js
+    ├── services/
+    │   └── authService.js
+    └── validators/
+        └── authValidator.js
+
+shared/utils/ is not present, although current source imports utility files from it.
+
+8. Environment variables
+
+• PORT: server port; defaults to 5000
+• MONGO_URI: MongoDB connection string used by database.js
+• JWT_SECRET: required by server.js
+• JWT_EXPIRES_IN: token lifetime; defaults to 7d
+• CLIENT_ORIGINS: comma-separated allowed browser origins
+• NODE_ENV: controls whether unexpected 500 errors expose their original message
+
+9. Implementation boundary
+
+This contract intentionally documents only the current route declarations, controller behavior that exists in source, and model schemas. It does not specify booking, ticketing, reviews, flags, profile management, or organizer operations as API behavior until corresponding routes and handlers are wired and the backend can start.
