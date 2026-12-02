@@ -1,0 +1,43 @@
+// eslint-disable-next-line no-unused-vars
+module.exports = (err, req, res, next) => {
+    if (res.headersSent) {
+    return next(err);
+}
+
+let status = err.statusCode || err.status || 500;
+    let code = err.code || "INTERNAL_ERROR";
+    let message = err.message;
+
+    if (err.name === "ValidationError") {            
+        status = 400;
+        code = "VALIDATION_ERROR";
+        message = Object.values(err.errors).map((e) => e.message).join(", ");
+    } else if (err.code === 11000) {                
+        status = 409;
+        code = "DUPLICATE";
+        message = `${Object.keys(err.keyValue || {}).join(", ")} already exists`;
+    } else if (err.name === "CastError") {           
+        status = 400;
+        code = "INVALID_ID";
+        message = `Invalid ${err.path}`;
+    } else if (err.name === "TokenExpiredError") {
+        status = 401;
+        code = "TOKEN_EXPIRED";
+        message = "Token expired";
+    } else if (err.name === "JsonWebTokenError") {
+        status = 401;
+        code = "TOKEN_INVALID";
+        message = "Invalid token";
+    } else if (err.type === "entity.parse.failed") { 
+        status = 400;
+        code = "INVALID_JSON";
+        message = "Malformed JSON body";
+    }
+
+    if (status === 500) {
+        console.error(err);
+        if (process.env.NODE_ENV === "production") message = "Something went wrong";
+    }
+
+    res.status(status).json({ success: false, message, code });
+};
