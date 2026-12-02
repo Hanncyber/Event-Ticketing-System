@@ -119,6 +119,7 @@ const sendValidationErrors = (res, errors) => {
     return res.status(400).json({
         success: false,
         message: "Event validation failed",
+        code: "VALIDATION_ERROR",
         errors
     });
 };

@@ -14,25 +14,28 @@ const toPublicUser = (user) => ({
 
 exports.toPublicUser = toPublicUser;
 
-exports.register = async ({ name, email, password }) => {
-    const exists = await User.exists({ email });
+exports.register = async ({ name, email, password, role }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const exists = await User.exists({ email: normalizedEmail });
     if (exists) throw new AppError("Email already registered", 409, "EMAIL_EXISTS");
 
     // Only the hash is stored, never the real password
     const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
     const user = await User.create({
-        name,
-        email,
+        name: name.trim(),
+        email: normalizedEmail,
         password: hashedPassword,
-        role: "attendee", // public registration is always attendee
+        role: role || "attendee",
     });
 
     return toPublicUser(user);
 };
 
 exports.login = async ({ email, password }) => {
-    const user = await User.findOne({ email }).select("+password");
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail }).select("+password");
 
     // Same error whether the email or the password is wrong
     const isMatch = user && (await bcrypt.compare(password, user.password));

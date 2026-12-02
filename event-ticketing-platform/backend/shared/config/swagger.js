@@ -49,6 +49,10 @@ const swaggerOptions = {
               type: "string",
               example: "Something went wrong",
             },
+            code: {
+              type: "string",
+              example: "VALIDATION_ERROR",
+            },
           },
         },
       },
@@ -58,7 +62,8 @@ const swaggerOptions = {
   // Swagger reads API documentation comments from route files.
   apis: [
     path.join(__dirname, "../routes/*.js"),
-    path.join(__dirname, "../routes/**/*.js"),
+    path.join(__dirname, "../../attendee/routes/*.js"),
+    path.join(__dirname, "../../organizer/routes/*.js"),
   ],
 };
 

@@ -1,258 +1,229 @@
+# Event Ticketing System — API Contract
 
-# Event Ticketing Platform API Contract
+- **Base URL:** `http://localhost:5000` | **Prefix:** `/api` | **Swagger UI:** `http://localhost:5000/api-docs`
+- **Frontends (CORS):** `http://localhost:5173` (Organizer), `http://localhost:5174` (Attendee)
+- **Status tags:** `Implemented` = wired & verified in backend | `Planned` = contracted from models/requirements, not yet wired (`404`)
 
-**Status:** Source-aligned implementation snapshot  
-**Base URL:** `http://localhost:5000`  
-**API prefix:** `/api`
+---
 
-This document describes routes and data structures present in the current backend source. A Mongoose model or controller does not by itself mean an API endpoint is available.
+## 1. Response & Error Format
 
-## 1. Runtime status
+**Success:** `{ "success": true, "data": { ... } }` *(except `GET /api/health`: `{ "success": true, "message": "API is working" }`)*
 
-The backend entry point is `server.js`. It loads environment variables, requires `JWT_SECRET`, connects to MongoDB using `MONGO_URI`, and then starts the Express app.
-
-The current app cannot load because `app.js` imports `shared/utils/AppError.js`, which is not present. Auth-related modules also import missing utility modules, including `asyncHandler.js`. Resolve these missing imports before treating any route as runnable.
-
-The app installs Helmet, CORS, and JSON parsing with a 1 MB request-body limit. CORS allows the origins in `CLIENT_ORIGINS`, defaulting to `http://localhost:5173` and `http://localhost:5174`. Requests without an Origin header are allowed.
-
-## 2. Routes declared in the app
-
-| Method | Path | Source status |
-|---      |---|---                                   |
-| `GET` | `/api/health` | Declared in `app.js`; returns a health response if the app can start.  |
-| `GET` | `/api-docs` | Swagger UI is mounted here; this is outside the `/api` prefix. |
-| Any unmatched request | Any path | Intended to return a `404` error. |
-
-### Health check
-
-**GET** `/api/health`
-
-Response:
-
+**Error:**
 ```json
-{
-  "success": true,
-  "message": "API is working"
-}
+{ "success": false, "message": "Description", "code": "ERROR_CODE" }
+```
+*(Validation errors also include `"errors": [{ "field": "email", "message": "..." }]` with `"code": "VALIDATION_ERROR"`.)*
 
-This handler does not check MongoDB connectivity; it only responds from the Express app.
+| Code | HTTP | Meaning |
+|---|---|---|
+| `VALIDATION_ERROR` / `INVALID_ID` / `INVALID_JSON` | `400` | Bad input, invalid ObjectId, or malformed JSON |
+| `NO_TOKEN` / `TOKEN_INVALID` / `TOKEN_EXPIRED` / `USER_NOT_FOUND` | `401` | Missing, invalid, or expired `Authorization: Bearer <token>` |
+| `FORBIDDEN` / `CORS_FORBIDDEN` | `403` | Role not allowed or blocked origin |
+| `NOT_FOUND` | `404` | Route or resource not found |
+| `DUPLICATE` / `EMAIL_EXISTS` | `409` | Unique constraint conflict |
+| `INTERNAL_ERROR` | `500` | Unexpected server error |
 
-3. Authentication source status
+---
 
-Authentication services, a controller, middleware, and a route file exist, but the current route wiring does not expose a working authentication API:
+## 2. Models Overview (Source of Truth: `shared/models/`)
 
-• authRoutes.js declares only POST /register, with a placeholder handler that sends no response.
-• app.js registers the not-found and error handlers before mounting /api/auth. The auth route mount therefore comes too late to receive requests.
-• The auth controller’s register, login, and me functions are not connected to routes.
-• No active login or current-user routes are declared.
+- **User (`users.js`):** `name`, `email` (unique, lowercase), `password` (`select: false`), `role` (`attendee` | `organizer`, default `attendee`), `timestamps`
+- **Event (`events.js`):** `title`, `description`, `category`, `date`, `venue`, `imageUrl`, `organizer` (`User`), `status` (`active` | `cancelled` | `completed`), **`ticketTypes[]` embedded** (`_id`, `name`, `price >= 0`, `quantity >= 0`, `sold <= quantity`), `timestamps`
+- **Booking (`bookings.js`):** `user`, `event`, `items[]` (`ticketType`, `quantity >= 1`, `price >= 0`), `totalPrice`, `status` (`pending` | `confirmed` | `cancelled`), `timestamps`
+- **Ticket (`tickets.js`):** `booking`, `event`, `user`, `ticketType`, `qrCode` (unique), `status` (`valid` | `used` | `cancelled`)
+- **Review (`reviews.js`):** `event`, `user`, `rating` (`1..5`), `comment` (max `1000`), unique index `{ event, user }`, `timestamps`
+- **Flag (`flags.js`):** `flaggedBy`, `flaggedUser`, `event`, `type` (`misrepresented_event` | `inappropriate_content` | `fraud` | `spam` | `other`), `reason`, `timestamps` *(no moderation status fields)*
 
-Accordingly, the paths below are not currently usable API endpoints:
+---
 
-┌────────┬────────────────────┬───────────────────────────────────────────────────────────────────────────────┐
-│ Method │ Path               │ Current status                                                                │
-├────────┼────────────────────┼───────────────────────────────────────────────────────────────────────────────┤
-│ POST   │ /api/auth/register │ Declared by a placeholder route, but unreachable and has no response handler. │
-├────────┼────────────────────┼───────────────────────────────────────────────────────────────────────────────┤
-│ POST   │ /api/auth/login    │ Controller exists; no route is declared.                                      │
-├────────┼────────────────────┼───────────────────────────────────────────────────────────────────────────────┤
-│ GET    │ /api/auth/me       │ Controller exists; no route is declared.                                      │
-└────────┴────────────────────┴───────────────────────────────────────────────────────────────────────────────┘
+## 3. Endpoints Summary
 
-Auth controller behavior (not an active endpoint contract)
+| Area | Method & URL | Access | Status |
+|---|---|---|---|
+| Health | `GET /api/health` | Public | Implemented |
+| Auth | `POST /api/auth/register` | Public | Implemented |
+| Auth | `POST /api/auth/login` | Public | Implemented |
+| Auth | `GET /api/auth/me` | Authenticated | Implemented |
+| Events | `GET /api/events` | Public | Planned |
+| Events | `GET /api/events/:eventId` | Public | Planned |
+| Events | `POST /api/organizer/events` | Organizer | Planned |
+| Events | `GET /api/organizer/events` | Organizer | Planned |
+| Events | `PATCH /api/organizer/events/:eventId` | Organizer (owner) | Planned |
+| Events | `PATCH /api/organizer/events/:eventId/cancel` | Organizer (owner) | Planned |
+| Bookings | `POST /api/bookings` | Attendee | Planned |
+| Bookings | `GET /api/bookings/me` | Attendee | Planned |
+| Bookings | `GET /api/bookings/:bookingId` | Owner / Event Organizer | Planned |
+| Bookings | `PATCH /api/bookings/:bookingId/cancel` | Attendee (owner) | Planned |
+| Bookings | `GET /api/organizer/events/:eventId/bookings` | Organizer (owner) | Planned |
+| Tickets | `GET /api/tickets/me` | Attendee | Planned |
+| Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Planned |
+| Tickets | `POST /api/organizer/tickets/check-in` | Organizer (owner) | Planned |
+| Reviews | `POST /api/events/:eventId/reviews` | Attendee | Planned |
+| Reviews | `GET /api/events/:eventId/reviews` | Public | Planned |
+| Flags | `POST /api/flags` | Authenticated | Planned |
+| Flags | `GET /api/organizer/flags` | Organizer | Planned |
 
-The controller code currently produces these response shapes if it is wired and its dependencies are available:
+---
 
-• Registration: HTTP 201, { "success": true, "data": { "user": ... } }
-• Login: HTTP 200, { "success": true, "data": { "token": "...", "user": ... } }
-• Current user: HTTP 200, { "success": true, "data": { "user": ... } }
+## 4. Health & Authentication `[Implemented]`
 
-The public-user object uses id, name, email, and role—not _id. Registration forces the role to attendee, regardless of a submitted role. Passwords are hashed before storage. Login tokens use HS256 and expire according to JWT_EXPIRES_IN, defaulting to seven days.
+### `GET http://localhost:5000/api/health`
+- **Purpose / Access:** Server health check (`Public`). No params/body.
+- **200 Response:** `{ "success": true, "message": "API is working" }`
+- **Errors:** `403 CORS_FORBIDDEN`. **Model:** None. Does not check MongoDB.
 
-The auth middleware expects Authorization: Bearer <token>, verifies the token, loads the user from MongoDB, and assigns the user to req.user. It is not currently mounted on any API route.
+### `POST http://localhost:5000/api/auth/register`
+- **Purpose / Access:** Register an `attendee` or `organizer` (`Public`).
+- **Body:** `{ "name": "Salma", "email": "salma@example.com", "password": "password123", "role": "attendee" }` (`role` optional, defaults to `"attendee"`).
+- **201 Response:** `{ "success": true, "data": { "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
+- **Errors:** `400 VALIDATION_ERROR`, `409 EMAIL_EXISTS`. **Model:** `User`.
+- **Rules:** Email trimmed/lowercased; password min 8 chars, hashed with bcrypt (`10` rounds); `role` restricted to `"attendee" | "organizer"`.
 
-4. Error response behavior
+### `POST http://localhost:5000/api/auth/login`
+- **Purpose / Access:** Authenticate and receive JWT (`Public`).
+- **Body:** `{ "email": "salma@example.com", "password": "password123" }`
+- **200 Response:** `{ "success": true, "data": { "token": "eyJ...", "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
+- **Errors:** `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`. **Model:** `User`.
+- **Rules:** HS256 JWT (`{ id, role }`), expires in `JWT_EXPIRES_IN` (`7d`). Same `401` message for bad email or password.
 
-The configured error middleware returns this shape:
+### `GET http://localhost:5000/api/auth/me`
+- **Purpose / Access:** Current user profile (`Authenticated`). Header: `Authorization: Bearer <token>`.
+- **200 Response:** `{ "success": true, "data": { "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
+- **Errors:** `401 NO_TOKEN | TOKEN_INVALID | TOKEN_EXPIRED | USER_NOT_FOUND`. **Model:** `User`.
 
-{
-  "success": false,
-  "message": "Error description",
-  "code": "ERROR_CODE"
-}
+---
 
-The middleware maps these error types:
+## 5. Events & Embedded Ticket Types `[Planned]`
 
-┌───────────────────────────┬────────┬──────────────────┐
-│ Condition                 │ Status │ Code             │
-├───────────────────────────┼────────┼──────────────────┤
-│ CORS origin rejected      │    403 │ CORS_FORBIDDEN   │
-├───────────────────────────┼────────┼──────────────────┤
-│ Unmatched route           │    404 │ NOT_FOUND        │
-├───────────────────────────┼────────┼──────────────────┤
-│ Mongoose validation error │    400 │ VALIDATION_ERROR │
-├───────────────────────────┼────────┼──────────────────┤
-│ Invalid MongoDB ObjectId  │    400 │ INVALID_ID       │
-├───────────────────────────┼────────┼──────────────────┤
-│ Duplicate MongoDB key     │    409 │ DUPLICATE        │
-├───────────────────────────┼────────┼──────────────────┤
-│ Missing auth token        │    401 │ NO_TOKEN         │
-├───────────────────────────┼────────┼──────────────────┤
-│ Expired JWT               │    401 │ TOKEN_EXPIRED    │
-├───────────────────────────┼────────┼──────────────────┤
-│ Invalid JWT               │    401 │ TOKEN_INVALID    │
-├───────────────────────────┼────────┼──────────────────┤
-│ Malformed JSON            │    400 │ INVALID_JSON     │
-├───────────────────────────┼────────┼──────────────────┤
-│ Other unexpected error    │    500 │ INTERNAL_ERROR   │
-└───────────────────────────┴────────┴──────────────────┘
+*Ticket types live inside `Event.ticketTypes` — no separate `TicketType` model.*
 
-These mappings describe the middleware source; missing utility imports currently prevent the app from starting.
+### `GET http://localhost:5000/api/events`
+- **Purpose / Access:** Browse active public events (`Public`). Query: `category`, `search`, `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "events": [{ "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "status": "active", "organizer": { "_id": "...", "name": "Org" }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10 }] }], "pagination": { "page": 1, "limit": 12, "total": 1 } } }`
+- **Errors:** `400 VALIDATION_ERROR`. **Models:** `Event`, `User`. **Rules:** Returns `status: "active"` events only.
 
-5. Data models present
+### `GET http://localhost:5000/api/events/:eventId`
+- **Purpose / Access:** Get one event with embedded ticket types (`Public`). Path: `eventId`.
+- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "description": "...", "category": "Tech", "date": "...", "venue": "Cairo Hall", "imageUrl": "", "status": "active", "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10 }] } } }`
+- **Errors:** `400 INVALID_ID`, `404 NOT_FOUND`. **Model:** `Event`.
 
-The following are persistence schemas, not evidence that corresponding HTTP endpoints are implemented.
+### `POST http://localhost:5000/api/organizer/events`
+- **Purpose / Access:** Create event with embedded ticket types (`Organizer`). Header: `Bearer <token>`.
+- **Body:** `{ "title": "Tech Summit", "description": "Annual conf", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "imageUrl": "", "ticketTypes": [{ "name": "VIP", "price": 500, "quantity": 50 }] }`
+- **201 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "organizer": "...", "status": "active", "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 0 }] } } }`
+- **Errors:** `400 VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`. **Model:** `Event`.
+- **Rules:** Uses `validateCreateEvent`; `organizer` comes from `req.user._id`; client cannot pass `sold`; ticket type names within an event should be unique.
 
-User
+### `GET http://localhost:5000/api/organizer/events`
+- **Purpose / Access:** List organizer's own events (`Organizer`). Query: `status`.
+- **200 Response:** `{ "success": true, "data": { "events": [ ... ] } }`
+- **Errors:** `401 NO_TOKEN`, `403 FORBIDDEN`. **Model:** `Event`. **Rules:** Filtered by `{ organizer: req.user._id }`.
 
-shared/models/users.js
+### `PATCH http://localhost:5000/api/organizer/events/:eventId`
+- **Purpose / Access:** Update own event fields or `ticketTypes` (`Organizer`, owner). Path: `eventId`.
+- **Body:** `{ "venue": "New Arena", "ticketTypes": [{ "name": "VIP", "price": 550, "quantity": 60 }] }`
+- **200 Response:** `{ "success": true, "data": { "event": { ... } } }`
+- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 EVENT_NOT_ACTIVE`. **Model:** `Event`.
+- **Rules:** Uses `validateUpdateEvent` (blocks `status` and `sold`). Service must preserve existing `sold` counts and reject `quantity < sold`.
 
-• name: required string
-• email: required, unique, lowercase, trimmed string
-• password: required string, excluded from normal query results by default
-• role: attendee or organizer; defaults to attendee
-• Mongoose timestamps enabled
+### `PATCH http://localhost:5000/api/organizer/events/:eventId/cancel`
+- **Purpose / Access:** Cancel own event (`Organizer`, owner). Path: `eventId`. No body.
+- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "status": "cancelled" } } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Event`, `Booking`, `Ticket`.
+- **Rules:** Sets `Event.status = "cancelled"` and cancels related active bookings/valid tickets.
 
-Event
+---
 
-shared/models/events.js
+## 6. Bookings `[Planned]`
 
-• title, category, date, venue, and organizer: required
-• description and imageUrl: default to an empty string
-• organizer: reference to User
-• status: active, cancelled, or completed; defaults to active
-• ticketTypes: embedded subdocuments with name, price, quantity, and sold
-• Ticket prices and quantities cannot be negative; sold cannot exceed quantity
-• At least one ticket type is required
+### `POST http://localhost:5000/api/bookings`
+- **Purpose / Access:** Book tickets for an active event (`Attendee`).
+- **Body:** `{ "eventId": "...", "items": [{ "ticketType": "VIP", "quantity": 2 }] }`
+- **201 Response:** `{ "success": true, "data": { "booking": { "_id": "...", "items": [{ "ticketType": "VIP", "quantity": 2, "price": 500 }], "totalPrice": 1000, "status": "confirmed" }, "tickets": [{ "_id": "...", "ticketType": "VIP", "qrCode": "TKT-...", "status": "valid" }] } }`
+- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 INSUFFICIENT_TICKETS | EVENT_NOT_ACTIVE`. **Models:** `Booking`, `Event`, `Ticket`.
+- **Rules:** Server looks up unit `price` from `Event.ticketTypes`, computes `totalPrice`, atomically increments `sold` (`sold + qty <= quantity`), and generates 1 `Ticket` per unit quantity with a unique `qrCode`.
 
-Booking
+### `GET http://localhost:5000/api/bookings/me`
+- **Purpose / Access:** View my bookings (`Attendee`). Query: `status`.
+- **200 Response:** `{ "success": true, "data": { "bookings": [ ... ] } }`
+- **Errors:** `401 NO_TOKEN`, `403 FORBIDDEN`. **Models:** `Booking`, `Event`. **Rules:** Scoped to `{ user: req.user._id }`.
 
-shared/models/bookings.js
+### `GET http://localhost:5000/api/bookings/:bookingId`
+- **Purpose / Access:** View booking details + tickets (`Authenticated`: booking owner or event organizer). Path: `bookingId`.
+- **200 Response:** `{ "success": true, "data": { "booking": { ... }, "tickets": [ ... ] } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Booking`, `Event`, `Ticket`.
 
-• References to user and event
-• items: ticket type, quantity, and price
-• totalPrice: required and non-negative
-• status: pending, confirmed, or cancelled; defaults to pending
-• Mongoose timestamps enabled
+### `PATCH http://localhost:5000/api/bookings/:bookingId/cancel`
+- **Purpose / Access:** Cancel my booking (`Attendee`, owner). Path: `bookingId`. No body.
+- **200 Response:** `{ "success": true, "data": { "booking": { "_id": "...", "status": "cancelled" } } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 ALREADY_CANCELLED | TICKET_ALREADY_USED`. **Models:** `Booking`, `Event`, `Ticket`.
+- **Rules:** Blocks cancel if any ticket is `"used"`; marks booking & tickets `"cancelled"` and decrements `Event.ticketTypes[].sold`.
 
-Ticket
+### `GET http://localhost:5000/api/organizer/events/:eventId/bookings`
+- **Purpose / Access:** View all bookings for an organizer's event (`Organizer`, owner). Path: `eventId`.
+- **200 Response:** `{ "success": true, "data": { "bookings": [ ... ] } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Booking`, `Event`, `User`.
 
-shared/models/tickets.js
+---
 
-• References to booking, event, and user
-• ticketType and unique qrCode
-• status: valid, used, or cancelled; defaults to valid
+## 7. Tickets & Check-In `[Planned]`
 
-Review
+### `GET http://localhost:5000/api/tickets/me`
+- **Purpose / Access:** View my tickets & QR codes (`Attendee`). Query: `eventId`, `bookingId`, `status`.
+- **200 Response:** `{ "success": true, "data": { "tickets": [{ "_id": "...", "event": { "_id": "...", "title": "..." }, "ticketType": "VIP", "qrCode": "TKT-...", "status": "valid" }] } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`. **Models:** `Ticket`, `Event`.
 
-shared/models/reviews.js
+### `GET http://localhost:5000/api/tickets/:ticketId`
+- **Purpose / Access:** View one ticket (`Authenticated`: ticket owner or event organizer). Path: `ticketId`.
+- **200 Response:** `{ "success": true, "data": { "ticket": { "_id": "...", "booking": "...", "event": { ... }, "user": { "_id": "...", "name": "Salma" }, "ticketType": "VIP", "qrCode": "TKT-...", "status": "valid" } } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Ticket`, `Event`.
 
-• References to event and user
-• rating: required, from 1 to 5
-• Optional comment, maximum 1,000 characters
-• Unique index on { event, user }
+### `POST http://localhost:5000/api/organizer/tickets/check-in`
+- **Purpose / Access:** Validate QR code and check in attendee (`Organizer`, event owner).
+- **Body:** `{ "qrCode": "TKT-...", "eventId": "..." }`
+- **200 Response:** `{ "success": true, "data": { "message": "Ticket checked in", "ticket": { "_id": "...", "ticketType": "VIP", "qrCode": "TKT-...", "status": "used" } } }`
+- **Errors:** `400 VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 TICKET_ALREADY_USED | TICKET_CANCELLED | EVENT_NOT_ACTIVE`. **Models:** `Ticket`, `Event`.
+- **Rules:** Atomic `findOneAndUpdate({ qrCode, status: "valid" }, { status: "used" })` prevents duplicate check-ins.
 
-Flag
+---
 
-shared/models/flags.js
+## 8. Reviews `[Planned]`
 
-• References to flaggedBy, flaggedUser, and event
-• type: misrepresented_event, inappropriate_content, fraud, spam, or other
-• Required, trimmed reason
-• Mongoose timestamps enabled
-• No moderation status field is defined
+### `POST http://localhost:5000/api/events/:eventId/reviews`
+- **Purpose / Access:** Submit an event review (`Attendee`). Path: `eventId`.
+- **Body:** `{ "rating": 5, "comment": "Great event!" }` (`comment` optional, max 1000 chars).
+- **201 Response:** `{ "success": true, "data": { "review": { "_id": "...", "event": "...", "user": "...", "rating": 5, "comment": "Great event!" } } }`
+- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 DUPLICATE`. **Model:** `Review`.
+- **Rules:** `rating` must be `1..5`; one review per user per event (`{ event, user }` unique index).
 
-6. Other API areas
+### `GET http://localhost:5000/api/events/:eventId/reviews`
+- **Purpose / Access:** View reviews and average rating for an event (`Public`). Path: `eventId`.
+- **200 Response:** `{ "success": true, "data": { "summary": { "averageRating": 5, "totalReviews": 1 }, "reviews": [{ "_id": "...", "user": { "_id": "...", "name": "Salma" }, "rating": 5, "comment": "Great event!" }] } }`
+- **Errors:** `400 INVALID_ID`, `404 NOT_FOUND`. **Model:** `Review`.
 
-The backend tree contains attendee and organizer route, controller, service, and validator files for events, bookings, tickets, and organizer/attendee management. The current source does not declare working routes in those areas. Review and flag schemas exist, but no corresponding routes are mounted.
+---
 
-Therefore, the following paths from the previous contract are not part of the current API: /api/users, /api/events, /api/bookings, /api/tickets, /api/flags, and event review routes.
+## 9. Flags `[Planned]`
 
-7. Backend folder structure
+### `POST http://localhost:5000/api/flags`
+- **Purpose / Access:** Report an event or user (`Authenticated`).
+- **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "fraud", "reason": "Misleading listing" }`
+- **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": "...", "flaggedUser": "...", "event": "...", "type": "fraud", "reason": "Misleading listing" } } }`
+- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`, `User`.
+- **Rules:** `type` enum: `misrepresented_event | inappropriate_content | fraud | spam | other`. `flaggedBy` from `req.user._id`. No moderation fields exist in `Flag`.
 
-event-ticketing-platform/backend/
-├── app.js
-├── server.js
-├── package.json
-├── package-lock.json
-├── attendee/
-│   ├── controllers/
-│   │   ├── bookingController.js
-│   │   ├── eventController.js
-│   │   └── ticketController.js
-│   ├── routes/
-│   │   ├── bookingRoutes.js
-│   │   ├── eventRoutes.js
-│   │   └── ticketRoutes.js
-│   ├── services/
-│   │   ├── bookingService.js
-│   │   ├── eventService.js
-│   │   └── ticketService.js
-│   └── validators/
-│       └── bookingValidator.js
-├── organizer/
-│   ├── controllers/
-│   │   ├── attendeeController.js
-│   │   ├── eventController.js
-│   │   ├── organizerController.js
-│   │   └── ticketController.js
-│   ├── routes/
-│   │   ├── attendeeRoutes.js
-│   │   ├── eventRoutes.js
-│   │   ├── organizerRoutes.js
-│   │   └── ticketRoutes.js
-│   ├── services/
-│   │   ├── attendeeService.js
-│   │   ├── eventService.js
-│   │   ├── organizerService.js
-│   │   └── ticketService.js
-│   └── validators/
-│       ├── eventValidator.js
-│       └── ticketValidator.js
-└── shared/
-    ├── config/
-    │   ├── database.js
-    │   └── swagger.js
-    ├── controllers/
-    │   └── authController.js
-    ├── middleware/
-    │   ├── authMiddleware.js
-    │   ├── errorMiddleware.js
-    │   └── roleMiddleware.js
-    ├── models/
-    │   ├── bookings.js
-    │   ├── events.js
-    │   ├── flags.js
-    │   ├── reviews.js
-    │   ├── tickets.js
-    │   └── users.js
-    ├── routes/
-    │   └── authRoutes.js
-    ├── services/
-    │   └── authService.js
-    └── validators/
-        └── authValidator.js
+### `GET http://localhost:5000/api/organizer/flags`
+- **Purpose / Access:** View flags for organizer's events (`Organizer`). Query: `eventId` (optional).
+- **200 Response:** `{ "success": true, "data": { "flags": [ ... ] } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`.
 
-shared/utils/ is not present, although current source imports utility files from it.
+---
 
-8. Environment variables
+## 10. Implementation Checklist & Order
 
-• PORT: server port; defaults to 5000
-• MONGO_URI: MongoDB connection string used by database.js
-• JWT_SECRET: required by server.js
-• JWT_EXPIRES_IN: token lifetime; defaults to 7d
-• CLIENT_ORIGINS: comma-separated allowed browser origins
-• NODE_ENV: controls whether unexpected 500 errors expose their original message
-
-9. Implementation boundary
-
-This contract intentionally documents only the current route declarations, controller behavior that exists in source, and model schemas. It does not specify booking, ticketing, reviews, flags, profile management, or organizer operations as API behavior until corresponding routes and handlers are wired and the backend can start.
+1. **Implemented & working:** `app.js`, `server.js`, `database.js`, `swagger.js`, `AppError.js`, `asyncHandler.js`, `errorMiddleware.js`, `authMiddleware.js`, `GET /api/health`, `GET /api-docs`, `POST /api/auth/register` (supports `attendee` & `organizer`), `POST /api/auth/login`, `GET /api/auth/me`, all 6 Mongoose models.
+2. **Exists in source, not connected yet:** `shared/middleware/roleMiddleware.js`, `organizer/validators/eventValidator.js`.
+3. **Still needs implementation:** Organizer events (`organizer/routes/eventRoutes.js`, controller, service) -> Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Flags -> Frontend integration.
+4. **Needs team approval:** Booking initial status (`confirmed` immediately vs `pending`), review eligibility (any attendee vs confirmed booking only), and whether `tickets.js` should add `timestamps: true`.

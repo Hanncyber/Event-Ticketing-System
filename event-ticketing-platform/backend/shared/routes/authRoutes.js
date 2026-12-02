@@ -24,7 +24,7 @@ const requireAuth = require("../middleware/authMiddleware");
  * @swagger
  * /auth/register:
  *   post:
- *     summary: Register a new attendee
+ *     summary: Register a new user (attendee or organizer)
  *     tags: [Authentication]
  *     requestBody:
  *       required: true
@@ -46,6 +46,11 @@ const requireAuth = require("../middleware/authMiddleware");
  *               password:
  *                 type: string
  *                 example: password123
+ *               role:
+ *                 type: string
+ *                 enum: [attendee, organizer]
+ *                 default: attendee
+ *                 example: attendee
  *     responses:
  *       201:
  *         description: User registered successfully

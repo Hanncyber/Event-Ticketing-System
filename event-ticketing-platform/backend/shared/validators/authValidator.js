@@ -1,5 +1,5 @@
 const validateRegister = (req, res, next) => {
-    const { name, email, password } = req.body;
+    const { name, email, password, role } = req.body;
 
     const errors = [];
 
@@ -41,11 +41,20 @@ const validateRegister = (req, res, next) => {
         });
     }
 
+    // Validate optional role
+    if (role !== undefined && !["attendee", "organizer"].includes(role)) {
+        errors.push({
+            field: "role",
+            message: "Role must be either attendee or organizer"
+        });
+    }
+
     // If validation fails, return errors
     if (errors.length > 0) {
         return res.status(400).json({
             success: false,
             message: "Validation failed",
+            code: "VALIDATION_ERROR",
             errors
         });
     }
@@ -88,6 +97,7 @@ const validateLogin = (req, res, next) => {
         return res.status(400).json({
             success: false,
             message: "Validation failed",
+            code: "VALIDATION_ERROR",
             errors
         });
     }
