@@ -18,8 +18,8 @@ The app installs Helmet, CORS, and JSON parsing with a 1 MB request-body limit. 
 ## 2. Routes declared in the app
 
 | Method | Path | Source status |
-|---|---|---|
-| `GET` | `/api/health` | Declared in `app.js`; returns a health response if the app can start. |
+|---      |---|---                                   |
+| `GET` | `/api/health` | Declared in `app.js`; returns a health response if the app can start.  |
 | `GET` | `/api-docs` | Swagger UI is mounted here; this is outside the `/api` prefix. |
 | Any unmatched request | Any path | Intended to return a `404` error. |
 
