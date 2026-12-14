@@ -2,7 +2,7 @@
 const authService = require("../services/authService");
 const asyncHandler = require("../utils/asyncHandler");
 
-// Register a new attendee
+// Register a new user (attendee or organizer)
 exports.register = asyncHandler(async (req, res) => {
     const user = await authService.register(req.body);
 

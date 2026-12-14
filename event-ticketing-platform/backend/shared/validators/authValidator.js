@@ -1,5 +1,5 @@
 const validateRegister = (req, res, next) => {
-    const { name, email, password, role } = req.body;
+    const { name, email, password, role } = req.body || {};
 
     const errors = [];
 
@@ -8,6 +8,11 @@ const validateRegister = (req, res, next) => {
         errors.push({
             field: "name",
             message: "Name is required"
+        });
+    } else if (name.trim().length > 100) {
+        errors.push({
+            field: "name",
+            message: "Name must be at most 100 characters long"
         });
     }
 
@@ -39,6 +44,11 @@ const validateRegister = (req, res, next) => {
             field: "password",
             message: "Password must be at least 8 characters long"
         });
+    } else if (Buffer.byteLength(password, "utf8") > 72) {
+        errors.push({
+            field: "password",
+            message: "Password must be at most 72 bytes long"
+        });
     }
 
     // Validate optional role
@@ -64,7 +74,7 @@ const validateRegister = (req, res, next) => {
 
 
 const validateLogin = (req, res, next) => {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     const errors = [];
 

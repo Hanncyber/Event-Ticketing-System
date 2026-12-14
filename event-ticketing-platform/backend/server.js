@@ -1,4 +1,13 @@
-require("dotenv").config();
+const fs = require("fs");
+const path = require("path");
+const dotenv = require("dotenv");
+
+const backendEnvPath = path.resolve(__dirname, ".env");
+const rootEnvPath = path.resolve(__dirname, "../../.env");
+dotenv.config({
+    path: fs.existsSync(backendEnvPath) ? backendEnvPath : rootEnvPath,
+});
+
 const app = require("./app");
 const connectDB = require("./shared/config/database");
 
