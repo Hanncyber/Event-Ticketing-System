@@ -97,6 +97,27 @@ const validateEventFields = (body, errors, partial = false) => {
         }
     });
 
+    if (
+        Object.hasOwn(body, "imageUrl") &&
+        typeof body.imageUrl === "string" &&
+        body.imageUrl.trim() !== ""
+    ) {
+        try {
+            const parsed = new URL(body.imageUrl.trim());
+            if (!["http:", "https:"].includes(parsed.protocol)) {
+                errors.push({
+                    field: "imageUrl",
+                    message: "imageUrl must start with http:// or https://"
+                });
+            }
+        } catch {
+            errors.push({
+                field: "imageUrl",
+                message: "imageUrl must be a valid URL"
+            });
+        }
+    }
+
     if (!partial || Object.hasOwn(body, "date")) {
         if (
             typeof body.date !== "string" ||
