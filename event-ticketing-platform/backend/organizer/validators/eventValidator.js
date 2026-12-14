@@ -1,5 +1,21 @@
+const Event = require("../../shared/models/events");
+const { isValidObjectId } = require("../../shared/middleware/validateObjectId");
 
-const validateTicketTypes = (ticketTypes, errors) => {
+const eventStatuses = Event.schema.path("status").enumValues;
+
+const zonedDateTime = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:[0-5]\d)$/;
+
+const isZonedDateTime = (value) => {
+    if (typeof value !== "string" || !zonedDateTime.test(value) || Number.isNaN(Date.parse(value))) {
+        return false;
+    }
+
+    const calendarDate = value.slice(0, 10);
+    const midnight = new Date(calendarDate);
+    return !Number.isNaN(midnight.getTime()) && midnight.toISOString().startsWith(calendarDate);
+};
+
+const validateTicketTypes = (ticketTypes, errors, partial) => {
     if (!Array.isArray(ticketTypes) || ticketTypes.length === 0) {
         errors.push({
             field: "ticketTypes",
@@ -8,6 +24,8 @@ const validateTicketTypes = (ticketTypes, errors) => {
         return;
     }
 
+    const names = new Set();
+    const ids = new Set();
     ticketTypes.forEach((ticket, index) => {
         if (!ticket || typeof ticket !== "object" || Array.isArray(ticket)) {
             errors.push({
@@ -25,6 +43,15 @@ const validateTicketTypes = (ticketTypes, errors) => {
                 field: `ticketTypes.${index}.name`,
                 message: "Ticket type name is required"
             });
+        } else {
+            const normalizedName = ticket.name.trim().toLowerCase();
+            if (names.has(normalizedName)) {
+                errors.push({
+                    field: `ticketTypes.${index}.name`,
+                    message: "Ticket type names must be unique within an event"
+                });
+            }
+            names.add(normalizedName);
         }
 
         if (
@@ -54,6 +81,21 @@ const validateTicketTypes = (ticketTypes, errors) => {
                 field: `ticketTypes.${index}.sold`,
                 message: "Sold quantity cannot be provided"
             });
+        }
+
+        if (Object.hasOwn(ticket, "_id")) {
+            const field = `ticketTypes.${index}._id`;
+            if (!partial) {
+                errors.push({ field, message: "Ticket type ID is assigned by the server" });
+            } else if (!isValidObjectId(ticket._id)) {
+                errors.push({ field, message: "Invalid ticket type ID" });
+            } else {
+                const id = ticket._id.toLowerCase();
+                if (ids.has(id)) {
+                    errors.push({ field, message: "Ticket type ID may be supplied only once" });
+                }
+                ids.add(id);
+            }
         }
     });
 };
@@ -119,20 +161,16 @@ const validateEventFields = (body, errors, partial = false) => {
     }
 
     if (!partial || Object.hasOwn(body, "date")) {
-        if (
-            typeof body.date !== "string" ||
-            !body.date.trim() ||
-            Number.isNaN(Date.parse(body.date))
-        ) {
+        if (!isZonedDateTime(body.date)) {
             errors.push({
                 field: "date",
-                message: "A valid event date is required"
+                message: "A valid ISO 8601 event date with a timezone is required"
             });
         }
     }
 
     if (!partial || Object.hasOwn(body, "ticketTypes")) {
-        validateTicketTypes(body.ticketTypes, errors);
+        validateTicketTypes(body.ticketTypes, errors, partial);
     }
 };
 
@@ -149,6 +187,12 @@ const sendValidationErrors = (res, errors) => {
 const validateCreateEvent = (req, res, next) => {
     const errors = [];
     const body = req.body || {};
+
+    for (const field of ["_id", "organizer", "status"]) {
+        if (Object.hasOwn(body, field)) {
+            errors.push({ field, message: `Field '${field}' is assigned by the server` });
+        }
+    }
 
     validateEventFields(body, errors);
 
@@ -201,7 +245,20 @@ const validateUpdateEvent = (req, res, next) => {
     next();
 };
 
+const validateListEvents = (req, res, next) => {
+    const { status } = req.query;
+    if (status === undefined || eventStatuses.includes(status)) {
+        return next();
+    }
+
+    return sendValidationErrors(res, [{
+        field: "status",
+        message: `Status must be one of: ${eventStatuses.join(", ")}`
+    }]);
+};
+
 module.exports = {
     validateCreateEvent,
+    validateListEvents,
     validateUpdateEvent
 };
