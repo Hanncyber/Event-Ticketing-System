@@ -20,6 +20,8 @@ const ticketTypeSchema = new mongoose.Schema({
     type: Number,
     default: 0,
     min: 0,
+    // Note: this subdocument validator only runs on .save().
+    // Concurrent bookings MUST enforce sold + qty <= quantity atomically in findOneAndUpdate.
     validate: {
       validator: function (value) {
         return value <= this.quantity;
@@ -71,13 +73,29 @@ const eventSchema = new mongoose.Schema({
   ticketTypes: {
     type: [ticketTypeSchema],
     required: true,
-    validate: {
-      validator: types => types.length > 0,
-      message: "An event must have at least one ticket type."
-    }
+    validate: [
+      {
+        validator: (types) => Array.isArray(types) && types.length > 0,
+        message: "An event must have at least one ticket type."
+      },
+      {
+        validator: (types) => {
+          if (!Array.isArray(types)) return false;
+          const names = types
+            .filter((t) => t && typeof t.name === "string")
+            .map((t) => t.name.trim().toLowerCase());
+          return new Set(names).size === names.length;
+        },
+        message: "Ticket type names must be unique within an event."
+      }
+    ]
   }
 }, {
   timestamps: true
 });
+
+eventSchema.index({ status: 1, category: 1, date: 1 });
+eventSchema.index({ organizer: 1 });
+eventSchema.index({ title: "text", description: "text", venue: "text" });
 
 module.exports = mongoose.model("Event", eventSchema);

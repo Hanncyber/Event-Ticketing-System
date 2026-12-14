@@ -2,10 +2,15 @@
 const mongoose = require("mongoose");
 
 const bookingItemSchema = new mongoose.Schema({
+  ticketTypeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    required: true
+  },
+
   ticketType: {
-  type: String,
-  required: true,
-  trim: true
+    type: String,
+    required: true,
+    trim: true
   },
 
   quantity: {
@@ -38,7 +43,11 @@ const bookingSchema = new mongoose.Schema(
 
     items: {
       type: [bookingItemSchema],
-      required: true
+      required: true,
+      validate: {
+        validator: (items) => Array.isArray(items) && items.length > 0,
+        message: "A booking must include at least one ticket item."
+      }
     },
 
     totalPrice: {
@@ -50,12 +59,15 @@ const bookingSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: ["pending", "confirmed", "cancelled"],
-      default: "pending"
+      default: "confirmed"
     }
   },
   {
     timestamps: true
   }
 );
+
+bookingSchema.index({ user: 1, createdAt: -1 });
+bookingSchema.index({ event: 1, status: 1 });
 
 module.exports = mongoose.model("Booking", bookingSchema);

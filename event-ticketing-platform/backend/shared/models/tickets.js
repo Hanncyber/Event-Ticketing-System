@@ -20,6 +20,11 @@ const ticketSchema = new mongoose.Schema(
       required: true
     },
 
+    ticketTypeId: {
+      type: mongoose.Schema.Types.ObjectId,
+      required: true
+    },
+
     ticketType: {
       type: String,
       required: true,
@@ -36,8 +41,20 @@ const ticketSchema = new mongoose.Schema(
       type: String,
       enum: ["valid", "used", "cancelled"],
       default: "valid"
+    },
+
+    checkedInAt: {
+      type: Date,
+      default: null
     }
+  },
+  {
+    timestamps: true
   }
 );
+
+ticketSchema.index({ event: 1, status: 1 });
+ticketSchema.index({ user: 1 });
+ticketSchema.index({ booking: 1 });
 
 module.exports = mongoose.model("Ticket", ticketSchema);

@@ -31,11 +31,11 @@
 ## 2. Models Overview (Source of Truth: `shared/models/`)
 
 - **User (`users.js`):** `name`, `email` (unique, lowercase), `password` (`select: false`), `role` (`attendee` | `organizer`, default `attendee`), `timestamps`
-- **Event (`events.js`):** `title`, `description`, `category`, `date`, `venue`, `imageUrl`, `organizer` (`User`), `status` (`active` | `cancelled` | `completed`), **`ticketTypes[]` embedded** (`_id`, `name`, `price >= 0`, `quantity >= 0`, `sold <= quantity`), `timestamps`
-- **Booking (`bookings.js`):** `user`, `event`, `items[]` (`ticketType`, `quantity >= 1`, `price >= 0`), `totalPrice`, `status` (`pending` | `confirmed` | `cancelled`), `timestamps`
-- **Ticket (`tickets.js`):** `booking`, `event`, `user`, `ticketType`, `qrCode` (unique), `status` (`valid` | `used` | `cancelled`)
+- **Event (`events.js`):** `title`, `description`, `category`, `date`, `venue`, `imageUrl`, `organizer` (`User`), `status` (`active` | `cancelled` | `completed`), **`ticketTypes[]` embedded** (`_id`, `name` unique per event, `price >= 0`, `quantity >= 0`, `sold <= quantity`), indexes `{ status, category, date }`, `{ organizer }`, text `{ title, description, venue }`, `timestamps`
+- **Booking (`bookings.js`):** `user`, `event`, `items[]` (non-empty: `ticketTypeId`, `ticketType`, `quantity >= 1`, `price >= 0`), `totalPrice`, `status` (`pending` | `confirmed` | `cancelled`, default `confirmed`), indexes `{ user, createdAt }`, `{ event, status }`, `timestamps`
+- **Ticket (`tickets.js`):** `booking`, `event`, `user`, `ticketTypeId`, `ticketType`, `qrCode` (unique), `status` (`valid` | `used` | `cancelled`), `checkedInAt`, indexes `{ event, status }`, `{ user }`, `{ booking }`, `timestamps`
 - **Review (`reviews.js`):** `event`, `user`, `rating` (`1..5`), `comment` (max `1000`), unique index `{ event, user }`, `timestamps`
-- **Flag (`flags.js`):** `flaggedBy`, `flaggedUser`, `event`, `type` (`misrepresented_event` | `inappropriate_content` | `fraud` | `spam` | `other`), `reason`, `timestamps` *(no moderation status fields)*
+- **Flag (`flags.js`):** `flaggedBy`, `flaggedUser` (cannot equal `flaggedBy`), `event`, `type` (`no_show` | `cancelled_without_notice` | `misrepresented_event` | `inappropriate_content` | `fraud` | `spam` | `other`), `reason`, unique index `{ flaggedBy, flaggedUser, event }`, indexes `{ flaggedUser }`, `{ event }`, `timestamps` *(no moderation status fields)*
 
 ---
 
@@ -213,7 +213,7 @@
 - **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "fraud", "reason": "Misleading listing" }`
 - **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": "...", "flaggedUser": "...", "event": "...", "type": "fraud", "reason": "Misleading listing" } } }`
 - **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`, `User`.
-- **Rules:** `type` enum: `misrepresented_event | inappropriate_content | fraud | spam | other`. `flaggedBy` from `req.user._id`. No moderation fields exist in `Flag`.
+- **Rules:** `type` enum: `no_show | cancelled_without_notice | misrepresented_event | inappropriate_content | fraud | spam | other`. `flaggedBy` from `req.user._id`; self-flagging blocked; unique `{ flaggedBy, flaggedUser, event }`. No moderation fields exist in `Flag`.
 
 ### `GET http://localhost:5050/api/organizer/flags`
 - **Purpose / Access:** View flags for organizer's events (`Organizer`). Query: `eventId` (optional).
@@ -227,4 +227,4 @@
 1. **Implemented & working:** `app.js`, `server.js`, `database.js`, `swagger.js`, `AppError.js`, `asyncHandler.js`, `errorMiddleware.js`, `authMiddleware.js`, `GET /api/health`, `GET /api-docs`, `POST /api/auth/register` (supports `attendee` & `organizer`), `POST /api/auth/login`, `GET /api/auth/me`, all 6 Mongoose models.
 2. **Exists in source, not connected yet:** `shared/middleware/roleMiddleware.js`, `organizer/validators/eventValidator.js`.
 3. **Still needs implementation:** Organizer events (`organizer/routes/eventRoutes.js`, controller, service) -> Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Flags -> Frontend integration.
-4. **Needs team approval:** Booking initial status (`confirmed` immediately vs `pending`), review eligibility (any attendee vs confirmed booking only), and whether `tickets.js` should add `timestamps: true`.
+4. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.

@@ -11,7 +11,13 @@ const flagSchema = new mongoose.Schema({
     flaggedUser: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
-        required: true
+        required: true,
+        validate: {
+            validator: function (value) {
+                return !this.flaggedBy || !value.equals(this.flaggedBy);
+            },
+            message: "You cannot flag yourself."
+        }
     },
 
     event: {
@@ -23,6 +29,8 @@ const flagSchema = new mongoose.Schema({
     type: {
         type: String,
         enum: [
+            "no_show",
+            "cancelled_without_notice",
             "misrepresented_event",
             "inappropriate_content",
             "fraud",
@@ -39,5 +47,10 @@ const flagSchema = new mongoose.Schema({
     }
 
 }, { timestamps: true });
+
+// One flag per reporter per target user per event
+flagSchema.index({ flaggedBy: 1, flaggedUser: 1, event: 1 }, { unique: true });
+flagSchema.index({ flaggedUser: 1 });
+flagSchema.index({ event: 1 });
 
 module.exports = mongoose.model("Flag", flagSchema);
