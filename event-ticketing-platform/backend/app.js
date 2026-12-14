@@ -18,6 +18,7 @@ const flagRoutes = require("./shared/routes/flagRoutes");
 
 // Attendee routes
 const attendeeEventRoutes = require("./attendee/routes/eventRoutes");
+const attendeeReviewRoutes = require("./attendee/routes/reviewRoutes");
 const attendeeTicketRoutes = require("./attendee/routes/ticketRoutes");
 
 const app = express();
@@ -112,6 +113,7 @@ app.use("/api/flags", flagRoutes);
 
 // Attendee routes
 app.use("/api/events", attendeeEventRoutes);
+app.use("/api/events", attendeeReviewRoutes);
 app.use("/api/tickets", attendeeTicketRoutes);
 
 // Other routes will be added here later:
