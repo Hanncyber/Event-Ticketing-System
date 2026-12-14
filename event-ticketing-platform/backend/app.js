@@ -56,23 +56,30 @@ const allowedOrigins = (
     "http://localhost:5173,http://localhost:5174"
 )
     .split(",")
-    .map((origin) => origin.trim());
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
 app.use(
-    cors({
-        origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) {
-                return callback(null, true);
-            }
+    cors((req, callback) => {
+        const origin = req.headers.origin;
+        const selfOrigin = `${req.protocol}://${req.get("host")}`;
 
-            callback(
-                new AppError(
-                    "Origin not allowed by CORS",
-                    403,
-                    "CORS_FORBIDDEN"
-                )
-            );
-        },
+        // Allow non-browser tools, same-origin requests (e.g. Swagger UI), and configured frontends
+        if (
+            !origin ||
+            origin === selfOrigin ||
+            allowedOrigins.includes(origin)
+        ) {
+            return callback(null, { origin: true });
+        }
+
+        callback(
+            new AppError(
+                "Origin not allowed by CORS",
+                403,
+                "CORS_FORBIDDEN"
+            )
+        );
     })
 );
 
