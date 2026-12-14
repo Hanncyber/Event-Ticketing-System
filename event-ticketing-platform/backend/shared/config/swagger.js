@@ -99,6 +99,7 @@ const swaggerOptions = {
             page: { type: "integer", example: 1 },
             limit: { type: "integer", example: 12 },
             total: { type: "integer", example: 42 },
+            totalPages: { type: "integer", example: 4 },
           },
         },
 
@@ -192,7 +193,7 @@ const swaggerOptions = {
             user: { type: "string", example: "65f1a2b3c4d5e6f7a8b9c0d1" },
             ticketTypeId: { type: "string", example: "65f1a2b3c4d5e6f7a8b9c0d2" },
             ticketType: { type: "string", example: "VIP" },
-            qrCode: { type: "string", example: "TKT-9f8e7d6c-5b4a" },
+            qrCode: { type: "string", example: "TKT-A9F3C1E2B4D87610" },
             status: {
               type: "string",
               enum: ["valid", "used", "cancelled"],
