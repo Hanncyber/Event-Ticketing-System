@@ -102,7 +102,7 @@
 
 ### `GET http://localhost:5050/api/events`
 - **Purpose / Access:** Browse active public events (`Public`). Query: `category`, `search`, `page`, `limit`.
-- **200 Response:** `{ "success": true, "data": { "events": [{ "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "status": "active", "organizer": { "_id": "...", "name": "Org" }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10 }] }], "pagination": { "page": 1, "limit": 12, "total": 1 } } }`
+- **200 Response:** `{ "success": true, "data": { "events": [{ "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "status": "active", "organizer": { "_id": "...", "name": "Org" }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10 }] }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
 - **Errors:** `400 VALIDATION_ERROR`. **Models:** `Event`, `User`. **Rules:** Returns `status: "active"` events only.
 
 ### `GET http://localhost:5050/api/events/:eventId`
