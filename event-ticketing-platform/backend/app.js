@@ -12,8 +12,12 @@ const errorMiddleware = require(
     "./shared/middleware/errorMiddleware"
 );
 
-// Authentication routes
+// Shared routes
 const authRoutes = require("./shared/routes/authRoutes");
+const flagRoutes = require("./shared/routes/flagRoutes");
+
+// Attendee routes
+const attendeeTicketRoutes = require("./attendee/routes/ticketRoutes");
 
 const app = express();
 
@@ -101,12 +105,17 @@ app.use(
 // 6. API ROUTES
 // =======================================
 
-// Shared authentication routes
+// Shared routes
 app.use("/api/auth", authRoutes);
+app.use("/api/flags", flagRoutes);
+
+// Attendee routes
+app.use("/api/tickets", attendeeTicketRoutes);
 
 // Other routes will be added here later:
+// app.use("/api/events", attendeeEventRoutes);
+// app.use("/api/bookings", attendeeBookingRoutes);
 // app.use("/api/organizer", organizerRoutes);
-// app.use("/api/attendee", attendeeRoutes);
 
 // =======================================
 // 7. NOT FOUND MIDDLEWARE
