@@ -47,5 +47,10 @@ module.exports = (err, req, res, next) => {
         if (process.env.NODE_ENV === "production") message = "Something went wrong";
     }
 
-    res.status(status).json({ success: false, message, code });
+    const response = { success: false, message, code };
+    if (code === "VALIDATION_ERROR" && Array.isArray(err.errors)) {
+        response.errors = err.errors;
+    }
+
+    res.status(status).json(response);
 };

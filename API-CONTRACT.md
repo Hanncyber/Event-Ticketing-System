@@ -49,11 +49,11 @@
 | Auth | `GET /api/auth/me` | Authenticated | Implemented |
 | Events | `GET /api/events` | Public | Planned |
 | Events | `GET /api/events/:eventId` | Public | Planned |
-| Events | `POST /api/organizer/events` | Organizer | Planned |
-| Events | `GET /api/organizer/events` | Organizer | Planned |
-| Events | `GET /api/organizer/events/:eventId` | Organizer (owner) | Planned |
-| Events | `PATCH /api/organizer/events/:eventId` | Organizer (owner) | Planned |
-| Events | `PATCH /api/organizer/events/:eventId/cancel` | Organizer (owner) | Planned |
+| Events | `POST /api/organizer/events` | Organizer | Implemented |
+| Events | `GET /api/organizer/events` | Organizer | Implemented |
+| Events | `GET /api/organizer/events/:eventId` | Organizer (owner) | Implemented |
+| Events | `PATCH /api/organizer/events/:eventId` | Organizer (owner) | Implemented |
+| Events | `PATCH /api/organizer/events/:eventId/cancel` | Organizer (owner) | Implemented |
 | Bookings | `POST /api/bookings` | Attendee | Planned |
 | Bookings | `GET /api/bookings/me` | Attendee | Planned |
 | Bookings | `GET /api/bookings/:bookingId` | Owner / Event Organizer | Planned |
@@ -97,7 +97,7 @@
 
 ---
 
-## 5. Events & Embedded Ticket Types `[Planned]`
+## 5. Events & Embedded Ticket Types
 
 *Ticket types live inside `Event.ticketTypes` — no separate `TicketType` model.*
 
@@ -139,10 +139,11 @@
 - **Request example** `{ "ticketTypes": [{ "_id": "65f1a2b3c4d5e6f7a8b9c003", "name": "General Admission", "price": 250, "quantity": 30 }] }`
 - **200 OK** returns `{ "success": true, "data": { "event": { ... } } }` with the updated event and all its ticket types.
 - **Errors** include `400 VALIDATION_ERROR | INVALID_ID`, `401` for authentication errors, `403 FORBIDDEN` for a non-organizer, `404 NOT_FOUND` for a missing event or one owned by another organizer, and `409 EVENT_NOT_ACTIVE` for a cancelled or completed event.
+- **Concurrent changes** are checked against the latest stored ticket counts. If the event keeps changing and the update cannot be saved after retries, the endpoint returns `409 EVENT_UPDATE_CONFLICT`.
 
 ### `PATCH http://localhost:5050/api/organizer/events/:eventId/cancel`
 - **Access** is limited to the owning organizer. The request has no body.
-- **Status transition** changes an `active` event to `cancelled` and cancels its `pending` or `confirmed` bookings and `valid` tickets. Return success after these changes are complete.
+- **Status transition** changes an `active` event to `cancelled` and cancels its `pending` or `confirmed` bookings and `valid` tickets. All changes commit in one MongoDB transaction before the response. The MongoDB deployment must support transactions.
 - **200 OK** returns `{ "success": true, "data": { "event": { "_id": "65f1a2b3c4d5e6f7a8b9c001", "status": "cancelled" } } }`. Retrying a completed cancellation returns the same success response without repeating the transition.
 - **Errors** include `400 INVALID_ID`, `401` for authentication errors, `403 FORBIDDEN` for a non-organizer, `404 NOT_FOUND` for a missing event or one owned by another organizer, and `409 EVENT_NOT_ACTIVE` for a `completed` event.
 
@@ -236,6 +237,6 @@
 ## 10. Implementation Checklist & Order
 
 1. **Implemented & working:** `app.js`, `server.js`, `database.js`, `swagger.js`, `AppError.js`, `asyncHandler.js`, `errorMiddleware.js`, `authMiddleware.js`, `GET /api/health`, `GET /api-docs`, `POST /api/auth/register` (supports `attendee` & `organizer`), `POST /api/auth/login`, `GET /api/auth/me`, all 6 Mongoose models.
-2. **Exists in source, not connected yet:** `shared/middleware/roleMiddleware.js`, `organizer/validators/eventValidator.js`.
-3. **Still needs implementation:** Organizer events (`organizer/routes/eventRoutes.js`, controller, service) -> Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Flags -> Frontend integration.
+2. **Organizer event creation, list, detail, update, and cancellation are implemented.** List, detail, update, and cancellation queries are scoped to the signed-in organizer.
+3. **Still needs implementation:** Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Flags -> Frontend integration.
 4. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.
