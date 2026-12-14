@@ -58,7 +58,20 @@ const eventSchema = new mongoose.Schema({
   },
   imageUrl: {
     type: String,
-    default: ""
+    default: "",
+    trim: true,
+    validate: {
+      validator: (value) => {
+        if (!value) return true;
+        try {
+          const parsed = new URL(value);
+          return ["http:", "https:"].includes(parsed.protocol);
+        } catch {
+          return false;
+        }
+      },
+      message: "imageUrl must be a valid http(s) URL."
+    }
   },
   organizer: {
     type: mongoose.Schema.Types.ObjectId,
