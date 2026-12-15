@@ -1,5 +1,3 @@
-const mongoose = require("mongoose");
-
 const Event = require("../../shared/models/events");
 const Booking = require("../../shared/models/bookings");
 const Ticket = require("../../shared/models/tickets");
@@ -12,15 +10,10 @@ const SAFE_EVENT_FIELDS = "_id title date venue status";
 const UPCOMING_EVENTS_LIMIT = 5;
 const RECENT_BOOKINGS_LIMIT = 5;
 
-const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
-
 const roundToTwo = (value) => Math.round(value * 100) / 100;
 
 const calculateRate = (numerator, denominator) => {
-    if (!denominator || denominator <= 0) {
-        return 0;
-    }
-
+    if (!denominator || denominator <= 0) return 0;
     return roundToTwo((numerator / denominator) * 100);
 };
 
@@ -29,95 +22,81 @@ const summarizeTicketTypes = (ticketTypes = []) => {
     let totalSold = 0;
 
     for (const ticketType of ticketTypes) {
-        const quantity = ticketType.quantity ?? 0;
-        const sold = ticketType.sold ?? 0;
-        totalCapacity += quantity;
-        totalSold += sold;
+        totalCapacity += ticketType.quantity ?? 0;
+        totalSold += ticketType.sold ?? 0;
     }
-
-    const remainingTickets = Math.max(0, totalCapacity - totalSold);
 
     return {
         totalCapacity,
         totalSold,
-        remainingTickets,
+        remainingTickets: Math.max(0, totalCapacity - totalSold),
         sellThroughRate: calculateRate(totalSold, totalCapacity),
     };
 };
 
-const summarizeBookingGroups = (groups = []) => {
+const summarizeBookings = (bookings = []) => {
     const summary = {
-        total: 0,
+        total: bookings.length,
         confirmed: 0,
         pending: 0,
         cancelled: 0,
         confirmedBookingValue: 0,
     };
 
-    for (const group of groups) {
-        const count = group.count ?? 0;
-        summary.total += count;
-
-        if (group._id === "confirmed") {
-            summary.confirmed = count;
-            summary.confirmedBookingValue = roundToTwo(group.totalValue ?? 0);
-        } else if (group._id === "pending") {
-            summary.pending = count;
-        } else if (group._id === "cancelled") {
-            summary.cancelled = count;
+    for (const booking of bookings) {
+        if (booking.status === "confirmed") {
+            summary.confirmed += 1;
+            summary.confirmedBookingValue += booking.totalPrice ?? 0;
+        } else if (booking.status === "pending") {
+            summary.pending += 1;
+        } else if (booking.status === "cancelled") {
+            summary.cancelled += 1;
         }
     }
 
+    summary.confirmedBookingValue = roundToTwo(summary.confirmedBookingValue);
     return summary;
 };
 
-const summarizeTicketGroups = (groups = []) => {
+const summarizeTickets = (tickets = []) => {
     const summary = {
-        total: 0,
+        total: tickets.length,
         valid: 0,
         used: 0,
         cancelled: 0,
         checkInRate: 0,
     };
 
-    for (const group of groups) {
-        const count = group.count ?? 0;
-        summary.total += count;
-
-        if (group._id === "valid") {
-            summary.valid = count;
-        } else if (group._id === "used") {
-            summary.used = count;
-        } else if (group._id === "cancelled") {
-            summary.cancelled = count;
-        }
+    for (const ticket of tickets) {
+        if (ticket.status === "valid") summary.valid += 1;
+        else if (ticket.status === "used") summary.used += 1;
+        else if (ticket.status === "cancelled") summary.cancelled += 1;
     }
 
-    const activeTickets = summary.valid + summary.used;
-    summary.checkInRate = calculateRate(summary.used, activeTickets);
-
+    summary.checkInRate = calculateRate(summary.used, summary.valid + summary.used);
     return summary;
 };
 
-const summarizeReviewGroups = (groups = []) => {
-    const stats = groups[0];
-    if (!stats || !stats.totalReviews) {
-        return {
-            totalReviews: 0,
-            averageRating: 0,
-        };
+const summarizeReviews = (reviews = []) => {
+    if (reviews.length === 0) {
+        return { totalReviews: 0, averageRating: 0 };
+    }
+
+    let ratingSum = 0;
+    for (const review of reviews) {
+        ratingSum += review.rating ?? 0;
     }
 
     return {
-        totalReviews: stats.totalReviews,
-        averageRating: roundToTwo(stats.averageRating ?? 0),
+        totalReviews: reviews.length,
+        averageRating: roundToTwo(ratingSum / reviews.length),
     };
 };
 
-// Build the organizer-wide dashboard summary across all events owned by the authenticated organizer.
+// Build the organizer-wide dashboard summary across all events owned by the signed-in organizer.
 exports.getDashboard = async (organizerId) => {
     const ownedEvents = await Event.find({ organizer: organizerId })
-        .select("_id title category date venue status ticketTypes createdAt")
+        .select("_id title category date venue status ticketTypes")
         .lean();
 
     const eventSummary = {
@@ -152,9 +131,9 @@ exports.getDashboard = async (organizerId) => {
             summary: {
                 events: eventSummary,
                 inventory: inventorySummary,
-                bookings: summarizeBookingGroups([]),
-                tickets: summarizeTicketGroups([]),
-                reviews: summarizeReviewGroups([]),
+                bookings: summarizeBookings([]),
+                tickets: summarizeTickets([]),
+                reviews: summarizeReviews([]),
                 flags: { totalFlags: 0 },
             },
             upcomingEvents: [],
@@ -162,7 +141,7 @@ exports.getDashboard = async (organizerId) => {
         };
     }
 
-    const eventIds = ownedEvents.map((event) => toObjectId(event._id));
+    const eventIds = ownedEvents.map((event) => event._id);
     const now = new Date();
 
     const upcomingEvents = ownedEvents
@@ -185,53 +164,32 @@ exports.getDashboard = async (organizerId) => {
             };
         });
 
-    const [bookingGroups, ticketGroups, reviewGroups, totalFlags, recentBookings] =
-        await Promise.all([
-            Booking.aggregate([
-                { $match: { event: { $in: eventIds } } },
-                {
-                    $group: {
-                        _id: "$status",
-                        count: { $sum: 1 },
-                        totalValue: { $sum: "$totalPrice" },
-                    },
-                },
-            ]),
-            Ticket.aggregate([
-                { $match: { event: { $in: eventIds } } },
-                {
-                    $group: {
-                        _id: "$status",
-                        count: { $sum: 1 },
-                    },
-                },
-            ]),
-            Review.aggregate([
-                { $match: { event: { $in: eventIds } } },
-                {
-                    $group: {
-                        _id: null,
-                        totalReviews: { $sum: 1 },
-                        averageRating: { $avg: "$rating" },
-                    },
-                },
-            ]),
-            Flag.countDocuments({ event: { $in: eventIds } }),
-            Booking.find({ event: { $in: eventIds } })
-                .sort({ createdAt: -1 })
-                .limit(RECENT_BOOKINGS_LIMIT)
-                .populate("user", SAFE_USER_FIELDS)
-                .populate("event", SAFE_EVENT_FIELDS)
-                .lean(),
-        ]);
+    const [bookings, tickets, reviews, totalFlags, recentBookings] = await Promise.all([
+        Booking.find({ event: { $in: eventIds } })
+            .select("status totalPrice")
+            .lean(),
+        Ticket.find({ event: { $in: eventIds } })
+            .select("status")
+            .lean(),
+        Review.find({ event: { $in: eventIds } })
+            .select("rating")
+            .lean(),
+        Flag.countDocuments({ event: { $in: eventIds } }),
+        Booking.find({ event: { $in: eventIds } })
+            .sort({ createdAt: -1 })
+            .limit(RECENT_BOOKINGS_LIMIT)
+            .populate("user", SAFE_USER_FIELDS)
+            .populate("event", SAFE_EVENT_FIELDS)
+            .lean(),
+    ]);
 
     return {
         summary: {
             events: eventSummary,
             inventory: inventorySummary,
-            bookings: summarizeBookingGroups(bookingGroups),
-            tickets: summarizeTicketGroups(ticketGroups),
-            reviews: summarizeReviewGroups(reviewGroups),
+            bookings: summarizeBookings(bookings),
+            tickets: summarizeTickets(tickets),
+            reviews: summarizeReviews(reviews),
             flags: { totalFlags },
         },
         upcomingEvents,
@@ -239,7 +197,7 @@ exports.getDashboard = async (organizerId) => {
     };
 };
 
-// Build detailed performance analytics for a single event owned by the authenticated organizer.
+// Build detailed analytics for one event owned by the signed-in organizer.
 exports.getEventAnalytics = async (organizerId, eventId) => {
     const event = await Event.findOne({
         _id: eventId,
@@ -252,125 +210,44 @@ exports.getEventAnalytics = async (organizerId, eventId) => {
         throw new AppError("Event not found", 404, "NOT_FOUND");
     }
 
-    const eventObjectId = toObjectId(event._id);
-
-    const [
-        bookingGroups,
-        confirmedByTypeGroups,
-        activeAttendeeIds,
-        ticketGroupsByType,
-        reviewGroups,
-        totalFlags,
-    ] = await Promise.all([
-        Booking.aggregate([
-            { $match: { event: eventObjectId } },
-            {
-                $group: {
-                    _id: "$status",
-                    count: { $sum: 1 },
-                    totalValue: { $sum: "$totalPrice" },
-                },
-            },
-        ]),
-        Booking.aggregate([
-            { $match: { event: eventObjectId, status: "confirmed" } },
-            { $unwind: "$items" },
-            {
-                $group: {
-                    _id: "$items.ticketTypeId",
-                    bookedQuantity: { $sum: "$items.quantity" },
-                    confirmedBookingValue: {
-                        $sum: { $multiply: ["$items.price", "$items.quantity"] },
-                    },
-                },
-            },
-        ]),
-        Booking.distinct("user", {
-            event: eventObjectId,
-            status: { $ne: "cancelled" },
-        }),
-        Ticket.aggregate([
-            { $match: { event: eventObjectId } },
-            {
-                $group: {
-                    _id: {
-                        ticketTypeId: "$ticketTypeId",
-                        status: "$status",
-                    },
-                    count: { $sum: 1 },
-                },
-            },
-        ]),
-        Review.aggregate([
-            { $match: { event: eventObjectId } },
-            {
-                $group: {
-                    _id: null,
-                    totalReviews: { $sum: 1 },
-                    averageRating: { $avg: "$rating" },
-                },
-            },
-        ]),
-        Flag.countDocuments({ event: eventObjectId }),
+    const [bookings, tickets, reviews, totalFlags] = await Promise.all([
+        Booking.find({ event: event._id })
+            .select("user status totalPrice items")
+            .lean(),
+        Ticket.find({ event: event._id })
+            .select("ticketTypeId status")
+            .lean(),
+        Review.find({ event: event._id })
+            .select("rating")
+            .lean(),
+        Flag.countDocuments({ event: event._id }),
     ]);
 
-    // Index confirmed booking value per ticketTypeId
-    const confirmedMap = new Map();
-    for (const entry of confirmedByTypeGroups) {
-        confirmedMap.set(String(entry._id), {
-            bookedQuantity: entry.bookedQuantity ?? 0,
-            confirmedBookingValue: roundToTwo(entry.confirmedBookingValue ?? 0),
-        });
-    }
+    // Count unique attendees who have at least one non-cancelled booking
+    const activeAttendeeIds = new Set();
+    const confirmedValueByType = new Map();
 
-    // Index ticket status counts both overall and per ticketTypeId
-    const overallTicketCounts = { valid: 0, used: 0, cancelled: 0 };
-    const ticketCountsByType = new Map();
-
-    for (const entry of ticketGroupsByType) {
-        const typeKey = String(entry._id.ticketTypeId);
-        const status = entry._id.status;
-        const count = entry.count ?? 0;
-
-        if (!ticketCountsByType.has(typeKey)) {
-            ticketCountsByType.set(typeKey, { valid: 0, used: 0, cancelled: 0 });
+    for (const booking of bookings) {
+        if (booking.status !== "cancelled" && booking.user) {
+            activeAttendeeIds.add(String(booking.user));
         }
 
-        if (status === "valid" || status === "used" || status === "cancelled") {
-            overallTicketCounts[status] += count;
-            ticketCountsByType.get(typeKey)[status] += count;
+        if (booking.status === "confirmed") {
+            for (const item of booking.items || []) {
+                const key = String(item.ticketTypeId);
+                const itemValue = (item.price ?? 0) * (item.quantity ?? 0);
+                confirmedValueByType.set(key, (confirmedValueByType.get(key) ?? 0) + itemValue);
+            }
         }
     }
-
-    const totalTickets =
-        overallTicketCounts.valid +
-        overallTicketCounts.used +
-        overallTicketCounts.cancelled;
-    const activeTickets = overallTicketCounts.valid + overallTicketCounts.used;
-
-    const ticketSummary = {
-        total: totalTickets,
-        valid: overallTicketCounts.valid,
-        used: overallTicketCounts.used,
-        cancelled: overallTicketCounts.cancelled,
-        checkInRate: calculateRate(overallTicketCounts.used, activeTickets),
-    };
 
     const ticketTypeBreakdown = (event.ticketTypes || []).map((ticketType) => {
         const typeKey = String(ticketType._id);
         const quantity = ticketType.quantity ?? 0;
         const sold = ticketType.sold ?? 0;
-        const remaining = Math.max(0, quantity - sold);
-        const confirmedStats = confirmedMap.get(typeKey) || {
-            bookedQuantity: 0,
-            confirmedBookingValue: 0,
-        };
-        const typeTickets = ticketCountsByType.get(typeKey) || {
-            valid: 0,
-            used: 0,
-            cancelled: 0,
-        };
-        const typeActiveTickets = typeTickets.valid + typeTickets.used;
+        const typeTickets = summarizeTickets(
+            tickets.filter((t) => String(t.ticketTypeId) === typeKey)
+        );
 
         return {
             _id: ticketType._id,
@@ -378,22 +255,17 @@ exports.getEventAnalytics = async (organizerId, eventId) => {
             price: ticketType.price,
             quantity,
             sold,
-            remaining,
+            remaining: Math.max(0, quantity - sold),
             sellThroughRate: calculateRate(sold, quantity),
-            confirmedBookingValue: confirmedStats.confirmedBookingValue,
+            confirmedBookingValue: roundToTwo(confirmedValueByType.get(typeKey) ?? 0),
             tickets: {
                 valid: typeTickets.valid,
                 used: typeTickets.used,
                 cancelled: typeTickets.cancelled,
-                checkInRate: calculateRate(typeTickets.used, typeActiveTickets),
+                checkInRate: typeTickets.checkInRate,
             },
         };
     });
-
-    const bookingSummary = {
-        ...summarizeBookingGroups(bookingGroups),
-        uniqueActiveAttendees: activeAttendeeIds.length,
-    };
 
     return {
         event: {
@@ -405,10 +277,13 @@ exports.getEventAnalytics = async (organizerId, eventId) => {
             status: event.status,
         },
         inventory: summarizeTicketTypes(event.ticketTypes),
-        bookings: bookingSummary,
-        tickets: ticketSummary,
+        bookings: {
+            ...summarizeBookings(bookings),
+            uniqueActiveAttendees: activeAttendeeIds.size,
+        },
+        tickets: summarizeTickets(tickets),
         ticketTypes: ticketTypeBreakdown,
-        reviews: summarizeReviewGroups(reviewGroups),
+        reviews: summarizeReviews(reviews),
         flags: { totalFlags },
     };
 };

@@ -425,41 +425,33 @@ describe("Attendee roster and attendee flagging", () => {
             })
         );
 
-        let capturedPipeline;
-        mock.method(Booking, "aggregate", (pipeline) => {
-            capturedPipeline = pipeline;
-            return Promise.resolve([
-                {
-                    attendees: [
-                        {
-                            attendee: {
-                                _id: ATTENDEE_1_ID,
-                                name: "Salma Hassan",
-                                email: "salma@example.com",
-                            },
-                            bookingSummary: {
-                                bookingCount: 1,
-                                bookingStatuses: ["confirmed"],
-                                totalTicketsBooked: 2,
-                                confirmedBookingValue: 1000,
-                                latestBookingAt: "2026-12-14T12:00:00.000Z",
-                            },
-                            tickets: {
-                                total: 2,
-                                valid: 1,
-                                used: 1,
-                                cancelled: 0,
-                                lastCheckedInAt: "2026-12-14T18:00:00.000Z",
-                            },
-                            checkInStatus: "partial",
-                            isFlagged: false,
-                            flag: null,
-                        },
-                    ],
-                    totalCount: [{ total: 1 }],
-                },
-            ]);
-        });
+        const bookingChain = makeQueryChain([
+            {
+                _id: BOOKING_1_ID,
+                user: { _id: ATTENDEE_1_ID, name: "Salma Hassan", email: "salma@example.com" },
+                items: [{ ticketTypeId: VIP_TYPE_ID, ticketType: "VIP", quantity: 2, price: 500 }],
+                totalPrice: 1000,
+                status: "confirmed",
+                createdAt: "2026-12-14T12:00:00.000Z",
+            },
+            {
+                _id: new mongoose.Types.ObjectId(),
+                user: { _id: ATTENDEE_2_ID, name: "Omar Adel", email: "omar@example.com" },
+                items: [{ ticketTypeId: REG_TYPE_ID, ticketType: "Regular", quantity: 1, price: 200 }],
+                totalPrice: 200,
+                status: "confirmed",
+                createdAt: "2026-12-14T13:00:00.000Z",
+            },
+        ]);
+        mock.method(Booking, "find", () => bookingChain);
+        mock.method(Ticket, "find", () =>
+            makeQueryChain([
+                { user: ATTENDEE_1_ID, status: "used", checkedInAt: "2026-12-14T18:00:00.000Z" },
+                { user: ATTENDEE_1_ID, status: "valid", checkedInAt: null },
+                { user: ATTENDEE_2_ID, status: "valid", checkedInAt: null },
+            ])
+        );
+        mock.method(Flag, "find", () => makeQueryChain([]));
 
         const { status, json } = await apiRequest(
             `/api/organizer/events/${EVENT_A1_ID}/attendees?bookingStatus=confirmed&checkInStatus=partial&search=salma&page=1&limit=10`
@@ -467,20 +459,16 @@ describe("Attendee roster and attendee flagging", () => {
 
         assert.equal(status, 200);
         assert.equal(json.data.attendees.length, 1);
+        assert.equal(json.data.attendees[0].attendee.name, "Salma Hassan");
         assert.equal(json.data.attendees[0].bookingSummary.confirmedBookingValue, 1000);
+        assert.equal(json.data.attendees[0].bookingSummary.totalTicketsBooked, 2);
         assert.equal(json.data.attendees[0].checkInStatus, "partial");
         assert.deepEqual(json.data.pagination, { page: 1, limit: 10, total: 1, totalPages: 1 });
-        assertNoPasswordKey(json);
-
-        // Verify User lookup projects only safe fields (_id, name, email)
-        const userLookup = capturedPipeline.find(
-            (stage) => stage.$lookup && stage.$lookup.from === User.collection.name
+        assert.equal(
+            bookingChain.calls.populate.find((p) => p.path === "user").fields,
+            "_id name email"
         );
-        assert.deepEqual(userLookup.$lookup.pipeline[0].$project, {
-            _id: 1,
-            name: 1,
-            email: 1,
-        });
+        assertNoPasswordKey(json);
     });
 
     it("enforces flagging rules: valid flag, self-flag blocked, non-booked blocked, duplicate returns 409", async () => {
@@ -640,26 +628,18 @@ describe("Organizer dashboard and event analytics calculations", () => {
             ])
         );
 
-        mock.method(Booking, "aggregate", () =>
-            Promise.resolve([
-                { _id: "confirmed", count: 8, totalValue: 12500 },
-                { _id: "pending", count: 2, totalValue: 1000 },
-                { _id: "cancelled", count: 1, totalValue: 500 },
-            ])
-        );
-        mock.method(Ticket, "aggregate", () =>
-            Promise.resolve([
-                { _id: "valid", count: 60 },
-                { _id: "used", count: 40 },
-                { _id: "cancelled", count: 5 },
-            ])
-        );
-        mock.method(Review, "aggregate", () =>
-            Promise.resolve([{ _id: null, totalReviews: 3, averageRating: 4.3333 }])
-        );
-        mock.method(Flag, "countDocuments", () => Promise.resolve(2));
-        mock.method(Booking, "find", () =>
-            makeQueryChain([
+        let bookingFindCall = 0;
+        mock.method(Booking, "find", () => {
+            bookingFindCall += 1;
+            if (bookingFindCall === 1) {
+                return makeQueryChain([
+                    { status: "confirmed", totalPrice: 10000 },
+                    { status: "confirmed", totalPrice: 2500 },
+                    { status: "pending", totalPrice: 1000 },
+                    { status: "cancelled", totalPrice: 500 },
+                ]);
+            }
+            return makeQueryChain([
                 {
                     _id: BOOKING_1_ID,
                     user: { _id: ATTENDEE_1_ID, name: "Salma Hassan", email: "salma@example.com" },
@@ -667,8 +647,22 @@ describe("Organizer dashboard and event analytics calculations", () => {
                     totalPrice: 1000,
                     status: "confirmed",
                 },
+            ]);
+        });
+        mock.method(Ticket, "find", () =>
+            makeQueryChain([
+                { status: "valid" },
+                { status: "valid" },
+                { status: "valid" },
+                { status: "used" },
+                { status: "used" },
+                { status: "cancelled" },
             ])
         );
+        mock.method(Review, "find", () =>
+            makeQueryChain([{ rating: 5 }, { rating: 4 }, { rating: 4 }])
+        );
+        mock.method(Flag, "countDocuments", () => Promise.resolve(2));
 
         const { status, json } = await apiRequest("/api/organizer/dashboard");
         assert.equal(status, 200);
@@ -682,19 +676,19 @@ describe("Organizer dashboard and event analytics calculations", () => {
             sellThroughRate: 40,
         });
         assert.deepEqual(summary.bookings, {
-            total: 11,
-            confirmed: 8,
-            pending: 2,
+            total: 4,
+            confirmed: 2,
+            pending: 1,
             cancelled: 1,
             confirmedBookingValue: 12500,
         });
         assert.equal(summary.bookings.revenue, undefined);
         assert.equal(summary.bookings.cashCollected, undefined);
         assert.deepEqual(summary.tickets, {
-            total: 105,
-            valid: 60,
-            used: 40,
-            cancelled: 5,
+            total: 6,
+            valid: 3,
+            used: 2,
+            cancelled: 1,
             checkInRate: 40,
         });
         assert.deepEqual(summary.reviews, { totalReviews: 3, averageRating: 4.33 });
@@ -725,32 +719,44 @@ describe("Organizer dashboard and event analytics calculations", () => {
             })
         );
 
-        let bookingAggCall = 0;
-        mock.method(Booking, "aggregate", () => {
-            bookingAggCall += 1;
-            if (bookingAggCall === 1) {
-                return Promise.resolve([
-                    { _id: "confirmed", count: 6, totalValue: 9000 },
-                    { _id: "cancelled", count: 1, totalValue: 500 },
-                ]);
-            }
-            return Promise.resolve([
-                { _id: VIP_TYPE_ID, bookedQuantity: 10, confirmedBookingValue: 5000 },
-                { _id: REG_TYPE_ID, bookedQuantity: 20, confirmedBookingValue: 4000 },
-            ]);
-        });
-        mock.method(Booking, "distinct", () => Promise.resolve([ATTENDEE_1_ID, ATTENDEE_2_ID]));
-        mock.method(Ticket, "aggregate", () =>
-            Promise.resolve([
-                { _id: { ticketTypeId: VIP_TYPE_ID, status: "used" }, count: 6 },
-                { _id: { ticketTypeId: VIP_TYPE_ID, status: "valid" }, count: 4 },
-                { _id: { ticketTypeId: REG_TYPE_ID, status: "valid" }, count: 15 },
-                { _id: { ticketTypeId: REG_TYPE_ID, status: "used" }, count: 5 },
-                { _id: { ticketTypeId: REG_TYPE_ID, status: "cancelled" }, count: 2 },
+        mock.method(Booking, "find", () =>
+            makeQueryChain([
+                {
+                    user: ATTENDEE_1_ID,
+                    status: "confirmed",
+                    totalPrice: 5000,
+                    items: [{ ticketTypeId: VIP_TYPE_ID, quantity: 10, price: 500 }],
+                },
+                {
+                    user: ATTENDEE_2_ID,
+                    status: "confirmed",
+                    totalPrice: 4000,
+                    items: [{ ticketTypeId: REG_TYPE_ID, quantity: 20, price: 200 }],
+                },
+                {
+                    user: ATTENDEE_2_ID,
+                    status: "cancelled",
+                    totalPrice: 500,
+                    items: [{ ticketTypeId: VIP_TYPE_ID, quantity: 1, price: 500 }],
+                },
             ])
         );
-        mock.method(Review, "aggregate", () =>
-            Promise.resolve([{ _id: null, totalReviews: 2, averageRating: 4.5 }])
+        mock.method(Ticket, "find", () =>
+            makeQueryChain([
+                { ticketTypeId: VIP_TYPE_ID, status: "used" },
+                { ticketTypeId: VIP_TYPE_ID, status: "used" },
+                { ticketTypeId: VIP_TYPE_ID, status: "used" },
+                { ticketTypeId: VIP_TYPE_ID, status: "valid" },
+                { ticketTypeId: VIP_TYPE_ID, status: "valid" },
+                { ticketTypeId: REG_TYPE_ID, status: "valid" },
+                { ticketTypeId: REG_TYPE_ID, status: "valid" },
+                { ticketTypeId: REG_TYPE_ID, status: "valid" },
+                { ticketTypeId: REG_TYPE_ID, status: "used" },
+                { ticketTypeId: REG_TYPE_ID, status: "cancelled" },
+            ])
+        );
+        mock.method(Review, "find", () =>
+            makeQueryChain([{ rating: 5 }, { rating: 4 }])
         );
         mock.method(Flag, "countDocuments", () => Promise.resolve(1));
 
@@ -765,19 +771,19 @@ describe("Organizer dashboard and event analytics calculations", () => {
             sellThroughRate: 30,
         });
         assert.deepEqual(json.data.bookings, {
-            total: 7,
-            confirmed: 6,
+            total: 3,
+            confirmed: 2,
             pending: 0,
             cancelled: 1,
             uniqueActiveAttendees: 2,
             confirmedBookingValue: 9000,
         });
         assert.deepEqual(json.data.tickets, {
-            total: 32,
-            valid: 19,
-            used: 11,
-            cancelled: 2,
-            checkInRate: 36.67,
+            total: 10,
+            valid: 5,
+            used: 4,
+            cancelled: 1,
+            checkInRate: 44.44,
         });
 
         const vipTier = json.data.ticketTypes.find((t) => t.name === "VIP");

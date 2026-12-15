@@ -1,6 +1,3 @@
-
-const mongoose = require("mongoose");
-
 const Event = require("../../shared/models/events");
 const Booking = require("../../shared/models/bookings");
 const Ticket = require("../../shared/models/tickets");
@@ -12,13 +9,10 @@ const { parsePagination, buildPaginationMeta } = require("../../shared/utils/pag
 const SAFE_USER_FIELDS = "_id name email";
 const SAFE_EVENT_FIELDS = "_id title date venue status";
 
-const toObjectId = (id) => new mongoose.Types.ObjectId(String(id));
-
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Verify that the event exists and belongs to the authenticated organizer.
-// Returns 404 for both missing events and events owned by another organizer
-// (matching organizer event endpoints in API-CONTRACT.md).
+// Verify that an event exists and belongs to the signed-in organizer.
+// Returns 404 for both missing events and events owned by another organizer.
 const findOwnedEvent = async (organizerId, eventId) => {
     const event = await Event.findOne({
         _id: eventId,
@@ -34,7 +28,13 @@ const findOwnedEvent = async (organizerId, eventId) => {
     return event;
 };
 
-// Shared booking query helper used by both global organizer bookings and per-event bookings.
+const getCheckInStatus = (tickets) => {
+    if (tickets.used > 0 && tickets.valid === 0) return "checked_in";
+    if (tickets.used > 0 && tickets.valid > 0) return "partial";
+    return "not_checked_in";
+};
+
+// Shared helper used by both organizer-wide bookings and per-event bookings.
 const queryBookings = async (baseFilter, query = {}) => {
     const { page, limit, skip } = parsePagination(query);
     const filter = { ...baseFilter };
@@ -78,7 +78,7 @@ const queryBookings = async (baseFilter, query = {}) => {
     };
 };
 
-// List bookings across all events owned by the authenticated organizer (optionally filtered by eventId).
+// List bookings across all events owned by the signed-in organizer.
 exports.listOrganizerBookings = async (organizerId, query = {}) => {
     if (query.eventId) {
         const ownedEvent = await findOwnedEvent(organizerId, query.eventId);
@@ -101,7 +101,7 @@ exports.listOrganizerBookings = async (organizerId, query = {}) => {
     return queryBookings({ event: { $in: eventIds } }, query);
 };
 
-// List bookings for one specific event owned by the authenticated organizer.
+// List bookings for one specific event owned by the signed-in organizer.
 exports.listEventBookings = async (organizerId, eventId, query = {}) => {
     const event = await findOwnedEvent(organizerId, eventId);
     const { bookings, pagination } = await queryBookings({ event: event._id }, query);
@@ -113,7 +113,7 @@ exports.listEventBookings = async (organizerId, eventId, query = {}) => {
     };
 };
 
-// Retrieve a single booking and its associated tickets if the booking's event belongs to the organizer.
+// Retrieve one booking and its tickets if the booking belongs to the organizer's event.
 exports.getBookingDetails = async (organizerId, bookingId) => {
     const booking = await Booking.findById(bookingId)
         .populate("user", SAFE_USER_FIELDS)
@@ -144,213 +144,166 @@ exports.getBookingDetails = async (organizerId, bookingId) => {
     };
 };
 
-// Build an attendee roster for one owned event, aggregated per unique attendee.
-// Includes booking totals, confirmed booking value, ticket check-in breakdown, and flag status.
+// Build an attendee roster for one owned event, grouped per unique attendee.
 exports.getEventAttendees = async (organizerId, eventId, query = {}) => {
     const event = await findOwnedEvent(organizerId, eventId);
     const { page, limit, skip } = parsePagination(query);
 
-    const eventObjectId = toObjectId(event._id);
-    const organizerObjectId = toObjectId(organizerId);
-
-    const bookingMatch = { event: eventObjectId };
+    const bookingFilter = { event: event._id };
     if (query.bookingStatus) {
-        bookingMatch.status = query.bookingStatus.trim();
+        bookingFilter.status = query.bookingStatus.trim();
     }
 
-    const pipeline = [
-        { $match: bookingMatch },
-        {
-            $group: {
-                _id: "$user",
-                bookingCount: { $sum: 1 },
-                bookingStatuses: { $addToSet: "$status" },
-                totalTicketsBooked: {
-                    $sum: { $sum: "$items.quantity" },
+    const [bookings, tickets, flags] = await Promise.all([
+        Booking.find(bookingFilter)
+            .populate("user", SAFE_USER_FIELDS)
+            .lean(),
+        Ticket.find({ event: event._id })
+            .select("user status checkedInAt")
+            .lean(),
+        Flag.find({ event: event._id, flaggedBy: organizerId })
+            .select("_id flaggedUser type reason createdAt")
+            .lean(),
+    ]);
+
+    // Group bookings by attendee user ID
+    const rosterByUser = new Map();
+
+    for (const booking of bookings) {
+        if (!booking.user) continue;
+
+        const userId = String(booking.user._id);
+        if (!rosterByUser.has(userId)) {
+            rosterByUser.set(userId, {
+                attendee: {
+                    _id: booking.user._id,
+                    name: booking.user.name,
+                    email: booking.user.email,
                 },
-                confirmedBookingValue: {
-                    $sum: {
-                        $cond: [{ $eq: ["$status", "confirmed"] }, "$totalPrice", 0],
-                    },
-                },
-                latestBookingAt: { $max: "$createdAt" },
-            },
-        },
-        {
-            $lookup: {
-                from: User.collection.name,
-                localField: "_id",
-                foreignField: "_id",
-                as: "userDoc",
-                pipeline: [
-                    { $project: { _id: 1, name: 1, email: 1 } },
-                ],
-            },
-        },
-        { $unwind: "$userDoc" },
-        {
-            $lookup: {
-                from: Ticket.collection.name,
-                let: { attendeeId: "$_id" },
-                pipeline: [
-                    {
-                        $match: {
-                            $expr: {
-                                $and: [
-                                    { $eq: ["$event", eventObjectId] },
-                                    { $eq: ["$user", "$$attendeeId"] },
-                                ],
-                            },
-                        },
-                    },
-                    {
-                        $group: {
-                            _id: null,
-                            total: { $sum: 1 },
-                            valid: {
-                                $sum: { $cond: [{ $eq: ["$status", "valid"] }, 1, 0] },
-                            },
-                            used: {
-                                $sum: { $cond: [{ $eq: ["$status", "used"] }, 1, 0] },
-                            },
-                            cancelled: {
-                                $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] },
-                            },
-                            lastCheckedInAt: { $max: "$checkedInAt" },
-                        },
-                    },
-                ],
-                as: "ticketStats",
-            },
-        },
-        {
-            $lookup: {
-                from: Flag.collection.name,
-                let: { attendeeId: "$_id" },
-                pipeline: [
-                    {
-                        $match: {
-                            $expr: {
-                                $and: [
-                                    { $eq: ["$event", eventObjectId] },
-                                    { $eq: ["$flaggedUser", "$$attendeeId"] },
-                                    { $eq: ["$flaggedBy", organizerObjectId] },
-                                ],
-                            },
-                        },
-                    },
-                    { $project: { _id: 1, type: 1, reason: 1, createdAt: 1 } },
-                ],
-                as: "organizerFlags",
-            },
-        },
-        {
-            $addFields: {
-                ticketSummary: {
-                    $ifNull: [
-                        { $arrayElemAt: ["$ticketStats", 0] },
-                        {
-                            total: 0,
-                            valid: 0,
-                            used: 0,
-                            cancelled: 0,
-                            lastCheckedInAt: null,
-                        },
-                    ],
-                },
-            },
-        },
-        {
-            $project: {
-                _id: 0,
-                attendee: "$userDoc",
                 bookingSummary: {
-                    bookingCount: "$bookingCount",
-                    bookingStatuses: "$bookingStatuses",
-                    totalTicketsBooked: "$totalTicketsBooked",
-                    confirmedBookingValue: "$confirmedBookingValue",
-                    latestBookingAt: "$latestBookingAt",
+                    bookingCount: 0,
+                    bookingStatuses: [],
+                    totalTicketsBooked: 0,
+                    confirmedBookingValue: 0,
+                    latestBookingAt: null,
                 },
                 tickets: {
-                    total: "$ticketSummary.total",
-                    valid: "$ticketSummary.valid",
-                    used: "$ticketSummary.used",
-                    cancelled: "$ticketSummary.cancelled",
-                    lastCheckedInAt: "$ticketSummary.lastCheckedInAt",
+                    total: 0,
+                    valid: 0,
+                    used: 0,
+                    cancelled: 0,
+                    lastCheckedInAt: null,
                 },
-                checkInStatus: {
-                    $switch: {
-                        branches: [
-                            {
-                                case: {
-                                    $and: [
-                                        { $gt: ["$ticketSummary.used", 0] },
-                                        { $eq: ["$ticketSummary.valid", 0] },
-                                    ],
-                                },
-                                then: "checked_in",
-                            },
-                            {
-                                case: {
-                                    $and: [
-                                        { $gt: ["$ticketSummary.used", 0] },
-                                        { $gt: ["$ticketSummary.valid", 0] },
-                                    ],
-                                },
-                                then: "partial",
-                            },
-                        ],
-                        default: "not_checked_in",
-                    },
-                },
-                isFlagged: { $gt: [{ $size: "$organizerFlags" }, 0] },
-                flag: { $ifNull: [{ $arrayElemAt: ["$organizerFlags", 0] }, null] },
-            },
-        },
-    ];
+                checkInStatus: "not_checked_in",
+                isFlagged: false,
+                flag: null,
+            });
+        }
+
+        const entry = rosterByUser.get(userId);
+        const summary = entry.bookingSummary;
+
+        summary.bookingCount += 1;
+        if (!summary.bookingStatuses.includes(booking.status)) {
+            summary.bookingStatuses.push(booking.status);
+        }
+
+        for (const item of booking.items || []) {
+            summary.totalTicketsBooked += item.quantity ?? 0;
+        }
+
+        if (booking.status === "confirmed") {
+            summary.confirmedBookingValue += booking.totalPrice ?? 0;
+        }
+
+        if (
+            booking.createdAt &&
+            (!summary.latestBookingAt ||
+                new Date(booking.createdAt) > new Date(summary.latestBookingAt))
+        ) {
+            summary.latestBookingAt = booking.createdAt;
+        }
+    }
+
+    // Attach ticket check-in counts per attendee
+    for (const ticket of tickets) {
+        const entry = rosterByUser.get(String(ticket.user));
+        if (!entry) continue;
+
+        entry.tickets.total += 1;
+        if (ticket.status === "valid") entry.tickets.valid += 1;
+        else if (ticket.status === "used") entry.tickets.used += 1;
+        else if (ticket.status === "cancelled") entry.tickets.cancelled += 1;
+
+        if (
+            ticket.checkedInAt &&
+            (!entry.tickets.lastCheckedInAt ||
+                new Date(ticket.checkedInAt) > new Date(entry.tickets.lastCheckedInAt))
+        ) {
+            entry.tickets.lastCheckedInAt = ticket.checkedInAt;
+        }
+    }
+
+    // Attach organizer's flag info per attendee
+    for (const flag of flags) {
+        const entry = rosterByUser.get(String(flag.flaggedUser));
+        if (!entry) continue;
+
+        entry.isFlagged = true;
+        entry.flag = {
+            _id: flag._id,
+            type: flag.type,
+            reason: flag.reason,
+            createdAt: flag.createdAt,
+        };
+    }
+
+    // Derive checkInStatus for each attendee
+    let attendees = Array.from(rosterByUser.values()).map((entry) => ({
+        ...entry,
+        checkInStatus: getCheckInStatus(entry.tickets),
+    }));
 
     // Optional search by attendee name or email
     if (query.search && query.search.trim()) {
-        const regex = new RegExp(escapeRegex(query.search.trim()), "i");
-        pipeline.push({
-            $match: {
-                $or: [
-                    { "attendee.name": regex },
-                    { "attendee.email": regex },
-                ],
-            },
-        });
+        const term = query.search.trim().toLowerCase();
+        attendees = attendees.filter(
+            ({ attendee }) =>
+                attendee.name.toLowerCase().includes(term) ||
+                attendee.email.toLowerCase().includes(term)
+        );
     }
 
     // Optional filter by derived check-in status
     if (query.checkInStatus) {
-        pipeline.push({
-            $match: { checkInStatus: query.checkInStatus.trim() },
-        });
+        const wanted = query.checkInStatus.trim();
+        attendees = attendees.filter((entry) => entry.checkInStatus === wanted);
     }
 
-    pipeline.push(
-        { $sort: { "bookingSummary.latestBookingAt": -1, "attendee.name": 1 } },
-        {
-            $facet: {
-                attendees: [{ $skip: skip }, { $limit: limit }],
-                totalCount: [{ $count: "total" }],
-            },
-        }
-    );
+    // Sort by most recent booking first, then attendee name
+    attendees.sort((a, b) => {
+        const timeA = a.bookingSummary.latestBookingAt
+            ? new Date(a.bookingSummary.latestBookingAt).getTime()
+            : 0;
+        const timeB = b.bookingSummary.latestBookingAt
+            ? new Date(b.bookingSummary.latestBookingAt).getTime()
+            : 0;
 
-    const [result] = await Booking.aggregate(pipeline);
-    const attendees = result?.attendees || [];
-    const total = result?.totalCount?.[0]?.total || 0;
+        if (timeB !== timeA) return timeB - timeA;
+        return a.attendee.name.localeCompare(b.attendee.name);
+    });
+
+    const total = attendees.length;
+    const pagedAttendees = attendees.slice(skip, skip + limit);
 
     return {
         event,
-        attendees,
+        attendees: pagedAttendees,
         pagination: buildPaginationMeta(page, limit, total),
     };
 };
 
-// Flag an attendee (e.g., for no-show) on an event owned by the authenticated organizer.
+// Flag an attendee (e.g., for no-show) on an event owned by the signed-in organizer.
 exports.flagAttendee = async (organizerId, { eventId, flaggedUserId, type, reason }) => {
     const event = await findOwnedEvent(organizerId, eventId);
 
@@ -408,7 +361,7 @@ exports.flagAttendee = async (organizerId, { eventId, flaggedUserId, type, reaso
         .lean();
 };
 
-// List flags associated with events owned by the authenticated organizer.
+// List flags associated with events owned by the signed-in organizer.
 exports.listOrganizerFlags = async (organizerId, query = {}) => {
     const { page, limit, skip } = parsePagination(query);
     const filter = {};
