@@ -58,14 +58,20 @@
 | Bookings | `GET /api/bookings/me` | Attendee | Planned |
 | Bookings | `GET /api/bookings/:bookingId` | Owner / Event Organizer | Planned |
 | Bookings | `PATCH /api/bookings/:bookingId/cancel` | Attendee (owner) | Planned |
-| Bookings | `GET /api/organizer/events/:eventId/bookings` | Organizer (owner) | Planned |
+| Bookings | `GET /api/organizer/bookings` | Organizer | Implemented |
+| Bookings | `GET /api/organizer/bookings/:bookingId` | Organizer (owner) | Implemented |
+| Bookings | `GET /api/organizer/events/:eventId/bookings` | Organizer (owner) | Implemented |
+| Attendees | `GET /api/organizer/events/:eventId/attendees` | Organizer (owner) | Implemented |
+| Dashboard | `GET /api/organizer/dashboard` | Organizer | Implemented |
+| Analytics | `GET /api/organizer/events/:eventId/analytics` | Organizer (owner) | Implemented |
 | Tickets | `GET /api/tickets/me` | Attendee | Planned |
 | Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Planned |
 | Tickets | `POST /api/organizer/tickets/check-in` | Organizer (owner) | Planned |
 | Reviews | `POST /api/events/:eventId/reviews` | Attendee | Planned |
 | Reviews | `GET /api/events/:eventId/reviews` | Public | Planned |
 | Flags | `POST /api/flags` | Authenticated | Planned |
-| Flags | `GET /api/organizer/flags` | Organizer | Planned |
+| Flags | `POST /api/organizer/flags` | Organizer (owner) | Implemented |
+| Flags | `GET /api/organizer/flags` | Organizer | Implemented |
 
 ---
 
@@ -149,7 +155,7 @@
 
 ---
 
-## 6. Bookings `[Planned]`
+## 6. Bookings & Attendee Roster
 
 ### `POST http://localhost:5050/api/bookings`
 - **Purpose / Access:** Book tickets for an active event (`Attendee`).
@@ -174,10 +180,27 @@
 - **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 ALREADY_CANCELLED | TICKET_ALREADY_USED`. **Models:** `Booking`, `Event`, `Ticket`.
 - **Rules:** Blocks cancel if any ticket is `"used"`; marks booking & tickets `"cancelled"` and decrements `Event.ticketTypes[].sold`.
 
-### `GET http://localhost:5050/api/organizer/events/:eventId/bookings`
-- **Purpose / Access:** View all bookings for an organizer's event (`Organizer`, owner). Path: `eventId`.
-- **200 Response:** `{ "success": true, "data": { "bookings": [ ... ] } }`
-- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Booking`, `Event`, `User`.
+### `GET http://localhost:5050/api/organizer/bookings` `[Implemented]`
+- **Purpose / Access:** List bookings across all events owned by the authenticated organizer (`Organizer`). Query: `eventId`, `status` (`pending` | `confirmed` | `cancelled`), `search` (attendee name/email), `page`, `limit` (`1..100`).
+- **200 Response:** `{ "success": true, "data": { "bookings": [{ "_id": "...", "user": { "_id": "...", "name": "Salma", "email": "salma@example.com" }, "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "items": [ ... ], "totalPrice": 1000, "status": "confirmed" }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (if `eventId` is missing or owned by another organizer). **Models:** `Booking`, `Event`, `User`.
+- **Rules:** Scoped strictly to events owned by `req.user._id`. User responses include `_id`, `name`, `email` only (never `password`).
+
+### `GET http://localhost:5050/api/organizer/bookings/:bookingId` `[Implemented]`
+- **Purpose / Access:** View one booking's details and its tickets for an organizer-owned event (`Organizer`, owner). Path: `bookingId`.
+- **200 Response:** `{ "success": true, "data": { "booking": { "_id": "...", "user": { "_id": "...", "name": "Salma", "email": "salma@example.com" }, "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "items": [ ... ], "totalPrice": 1000, "status": "confirmed" }, "tickets": [{ "_id": "...", "ticketTypeId": "...", "ticketType": "VIP", "qrCode": "TKT-...", "status": "valid", "checkedInAt": null }] } }`
+- **Errors:** `400 INVALID_ID`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing booking or belongs to another organizer's event). **Models:** `Booking`, `Event`, `Ticket`, `User`.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId/bookings` `[Implemented]`
+- **Purpose / Access:** View paginated bookings for one organizer-owned event (`Organizer`, owner). Path: `eventId`. Query: `status`, `search`, `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "bookings": [ ... ], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing event or owned by another organizer). **Models:** `Booking`, `Event`, `User`.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId/attendees` `[Implemented]`
+- **Purpose / Access:** View aggregated attendee roster for one organizer-owned event (`Organizer`, owner). Path: `eventId`. Query: `bookingStatus` (`pending` | `confirmed` | `cancelled`), `checkInStatus` (`checked_in` | `partial` | `not_checked_in`), `search`, `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "event": { ... }, "attendees": [{ "attendee": { "_id": "...", "name": "Salma", "email": "salma@example.com" }, "bookingSummary": { "bookingCount": 1, "bookingStatuses": ["confirmed"], "totalTicketsBooked": 2, "confirmedBookingValue": 1000, "latestBookingAt": "..." }, "tickets": { "total": 2, "valid": 1, "used": 1, "cancelled": 0, "lastCheckedInAt": "..." }, "checkInStatus": "partial", "isFlagged": false, "flag": null }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing event or owned by another organizer). **Models:** `Booking`, `Event`, `Ticket`, `User`, `Flag`.
+- **Rules:** Grouped per unique attendee (`user`). Confirmed totals are labelled `confirmedBookingValue` (not cash revenue). Passwords and private fields are omitted.
 
 ---
 
@@ -218,25 +241,48 @@
 
 ---
 
-## 9. Flags `[Planned]`
+## 9. Flags
 
-### `POST http://localhost:5050/api/flags`
+### `POST http://localhost:5050/api/flags` `[Planned]`
 - **Purpose / Access:** Report an event or user (`Authenticated`).
 - **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "fraud", "reason": "Misleading listing" }`
 - **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": "...", "flaggedUser": "...", "event": "...", "type": "fraud", "reason": "Misleading listing" } } }`
 - **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`, `User`.
 - **Rules:** `type` enum: `no_show | cancelled_without_notice | misrepresented_event | inappropriate_content | fraud | spam | other`. `flaggedBy` from `req.user._id`; self-flagging blocked; unique `{ flaggedBy, flaggedUser, event }`. No moderation fields exist in `Flag`.
 
-### `GET http://localhost:5050/api/organizer/flags`
-- **Purpose / Access:** View flags for organizer's events (`Organizer`). Query: `eventId` (optional).
-- **200 Response:** `{ "success": true, "data": { "flags": [ ... ] } }`
-- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`.
+### `POST http://localhost:5050/api/organizer/flags` `[Implemented]`
+- **Purpose / Access:** Flag an attendee (e.g., for `no_show`) on an organizer-owned event (`Organizer`, owner).
+- **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "no_show", "reason": "Attendee booked 2 VIP tickets and did not show up." }`
+- **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": { "_id": "...", "name": "Org", "email": "org@example.com", "role": "organizer" }, "flaggedUser": { "_id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" }, "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "type": "no_show", "reason": "..." } } }`
+- **Errors:** `400 VALIDATION_ERROR | NO_BOOKING_FOR_EVENT`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 DUPLICATE`. **Models:** `Flag`, `Event`, `Booking`, `User`.
+- **Rules:** `flaggedBy` always comes from `req.user._id` (rejected if sent in body). Blocks self-flagging, requires the event to belong to the organizer, requires `flaggedUserId` to have booked the event, and enforces one flag per `(flaggedBy, flaggedUser, event)`.
+
+### `GET http://localhost:5050/api/organizer/flags` `[Implemented]`
+- **Purpose / Access:** View paginated flags for the organizer's events (`Organizer`). Query: `eventId` (optional), `type` (optional), `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "flags": [ ... ], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (if `eventId` is missing or owned by another organizer). **Models:** `Flag`, `Event`, `User`.
 
 ---
 
-## 10. Implementation Checklist & Order
+## 10. Organizer Dashboard & Analytics `[Implemented]`
+
+### `GET http://localhost:5050/api/organizer/dashboard`
+- **Purpose / Access:** Organizer-wide performance overview, upcoming events, and recent bookings (`Organizer`). Scoped strictly to events owned by `req.user._id`.
+- **200 Response:** `{ "success": true, "data": { "summary": { "events": { "total": 2, "active": 2, "cancelled": 0, "completed": 0 }, "inventory": { "totalCapacity": 250, "totalSold": 40, "remainingTickets": 210, "sellThroughRate": 16 }, "bookings": { "total": 15, "confirmed": 12, "pending": 1, "cancelled": 2, "confirmedBookingValue": 14500 }, "tickets": { "total": 45, "valid": 28, "used": 12, "cancelled": 5, "checkInRate": 30 }, "reviews": { "totalReviews": 4, "averageRating": 4.5 }, "flags": { "totalFlags": 1 } }, "upcomingEvents": [ ... ], "recentBookings": [ ... ] } }`
+- **Errors:** `401`, `403 FORBIDDEN`. **Models:** `Event`, `Booking`, `Ticket`, `Review`, `Flag`, `User`.
+- **Rules:** Confirmed booking totals are labelled `confirmedBookingValue` (not settled cash revenue). `checkInRate` is computed as `used / (valid + used) * 100`.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId/analytics`
+- **Purpose / Access:** Detailed analytics and per-ticket-type breakdown for one organizer-owned event (`Organizer`, owner). Path: `eventId`.
+- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "...", "venue": "Cairo Hall", "status": "active" }, "inventory": { "totalCapacity": 250, "totalSold": 40, "remainingTickets": 210, "sellThroughRate": 16 }, "bookings": { "total": 15, "confirmed": 12, "pending": 1, "cancelled": 2, "uniqueActiveAttendees": 11, "confirmedBookingValue": 14500 }, "tickets": { "total": 45, "valid": 28, "used": 12, "cancelled": 5, "checkInRate": 30 }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10, "remaining": 40, "sellThroughRate": 20, "confirmedBookingValue": 5000, "tickets": { "valid": 6, "used": 4, "cancelled": 0, "checkInRate": 40 } }], "reviews": { "totalReviews": 4, "averageRating": 4.5 }, "flags": { "totalFlags": 1 } } }`
+- **Errors:** `400 INVALID_ID`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing event or owned by another organizer). **Models:** `Event`, `Booking`, `Ticket`, `Review`, `Flag`.
+
+---
+
+## 11. Implementation Checklist & Order
 
 1. **Implemented & working:** `app.js`, `server.js`, `database.js`, `swagger.js`, `AppError.js`, `asyncHandler.js`, `errorMiddleware.js`, `authMiddleware.js`, `GET /api/health`, `GET /api-docs`, `POST /api/auth/register` (supports `attendee` & `organizer`), `POST /api/auth/login`, `GET /api/auth/me`, all 6 Mongoose models.
 2. **Organizer event creation, list, detail, update, and cancellation are implemented.** List, detail, update, and cancellation queries are scoped to the signed-in organizer.
-3. **Still needs implementation:** Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Flags -> Frontend integration.
-4. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.
+3. **Organizer bookings, attendee roster, flagging, dashboard, and event analytics are implemented** (`GET /api/organizer/bookings`, `GET /api/organizer/bookings/:bookingId`, `GET /api/organizer/events/:eventId/bookings`, `GET /api/organizer/events/:eventId/attendees`, `POST /api/organizer/flags`, `GET /api/organizer/flags`, `GET /api/organizer/dashboard`, `GET /api/organizer/events/:eventId/analytics`).
+4. **Still needs implementation:** Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Attendee Flags -> Frontend integration.
+5. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.

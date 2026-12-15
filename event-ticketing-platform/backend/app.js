@@ -15,6 +15,8 @@ const errorMiddleware = require(
 // Authentication routes
 const authRoutes = require("./shared/routes/authRoutes");
 const organizerEventRoutes = require("./organizer/routes/eventRoutes");
+const organizerAttendeeRoutes = require("./organizer/routes/attendeeRoutes");
+const organizerDashboardRoutes = require("./organizer/routes/organizerRoutes");
 
 const app = express();
 
@@ -105,6 +107,8 @@ app.use(
 // Shared authentication routes
 app.use("/api/auth", authRoutes);
 app.use("/api/organizer/events", organizerEventRoutes);
+app.use("/api/organizer", organizerAttendeeRoutes);
+app.use("/api/organizer", organizerDashboardRoutes);
 
 // Other routes will be added here later:
 // app.use("/api/attendee", attendeeRoutes);
