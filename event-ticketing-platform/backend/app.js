@@ -14,6 +14,7 @@ const errorMiddleware = require(
 
 // Authentication routes
 const authRoutes = require("./shared/routes/authRoutes");
+const ticketRoutes = require("./organizer/routes/ticketRoutes");
 
 const app = express();
 
@@ -103,6 +104,8 @@ app.use(
 
 // Shared authentication routes
 app.use("/api/auth", authRoutes);
+// Organizer ticket management routes
+app.use("/api/organizer", ticketRoutes);
 
 // Other routes will be added here later:
 // app.use("/api/organizer", organizerRoutes);
