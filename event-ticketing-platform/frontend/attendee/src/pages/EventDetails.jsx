@@ -9,6 +9,7 @@ import {
 import { getErrorMessage } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { formatEventDate } from "../components/EventCard";
+import ReportFlagModal from "../components/ReportFlagModal";
 import "../styles/events.css";
 
 const RATING_OPTIONS = [1, 2, 3, 4, 5];
@@ -425,8 +426,10 @@ export default function EventDetails() {
             </button>
           )}
 
-          {/* Person 3's ReportFlagModal plugs in right here once merged:
-              <ReportFlagModal eventId={event._id} flaggedUserId={event.organizer?._id} /> */}
+          <ReportFlagModal
+            eventId={event._id}
+            flaggedUserId={event.organizer?._id}
+          />
         </aside>
       </div>
     </div>

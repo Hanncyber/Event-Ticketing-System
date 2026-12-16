@@ -21,7 +21,7 @@ export default function Login() {
 
   // If already logged in, don't show the login form again
   if (isAuthenticated) {
-    return <Navigate to={redirectTo} replace />;
+    return <Navigate to={redirectTo} state={from?.state} replace />;
   }
 
   const handleSubmit = async (e) => {
