@@ -48,12 +48,24 @@ const addRemainingTickets = (event) => {
     };
 };
 
-// 1. Browse, search, and filter active public events
+const ALLOWED_PUBLIC_STATUSES = ["active", "completed"];
+
+// 1. Browse, search, and filter public events (defaults to status: "active")
 exports.getPublicEvents = async (query = {}) => {
     const { page, limit, skip } = parsePagination(query);
 
-    // Public discovery only shows active events
-    const filter = { status: "active" };
+    // Public discovery shows "active" events by default, or "completed" for past events & reviews
+    const requestedStatus = getTrimmedString(query.status).toLowerCase() || "active";
+
+    if (!ALLOWED_PUBLIC_STATUSES.includes(requestedStatus)) {
+        throw new AppError(
+            "status must be either active or completed",
+            400,
+            "VALIDATION_ERROR"
+        );
+    }
+
+    const filter = { status: requestedStatus };
 
     // Filter by category (case-insensitive exact match)
     const category = getTrimmedString(query.category);
@@ -114,11 +126,14 @@ exports.getPublicEvents = async (query = {}) => {
         filter.date = dateFilter;
     }
 
+    // Upcoming events: soonest first; Past events: most recent first
+    const sortOrder = requestedStatus === "completed" ? { date: -1 } : { date: 1 };
+
     // Fetch the requested page and total count in parallel
     const [events, total] = await Promise.all([
         Event.find(filter)
             .populate("organizer", "name")
-            .sort({ date: 1 })
+            .sort(sortOrder)
             .skip(skip)
             .limit(limit)
             .lean(),

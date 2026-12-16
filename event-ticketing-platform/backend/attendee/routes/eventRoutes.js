@@ -19,6 +19,13 @@ const validateObjectId = require("../../shared/middleware/validateObjectId");
  *     tags: [Events (Public)]
  *     parameters:
  *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [active, completed]
+ *           default: active
+ *         description: Filter by active (upcoming) or completed (past) events
+ *       - in: query
  *         name: search
  *         schema:
  *           type: string

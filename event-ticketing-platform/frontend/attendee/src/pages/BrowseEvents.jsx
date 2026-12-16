@@ -23,6 +23,8 @@ export default function BrowseEvents() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Read active filters directly from the URL query string
+  const activeStatus =
+    searchParams.get("status") === "completed" ? "completed" : "active";
   const activeSearch = searchParams.get("search") || "";
   const activeCategory = searchParams.get("category") || "";
   const activeDateFrom = searchParams.get("dateFrom") || "";
@@ -61,6 +63,7 @@ export default function BrowseEvents() {
 
       try {
         const data = await getEvents({
+          status: activeStatus,
           search: activeSearch,
           category: activeCategory,
           dateFrom: activeDateFrom,
@@ -80,11 +83,12 @@ export default function BrowseEvents() {
     };
 
     loadEvents();
-  }, [activeSearch, activeCategory, activeDateFrom, activeDateTo, activePage]);
+  }, [activeStatus, activeSearch, activeCategory, activeDateFrom, activeDateTo, activePage]);
 
   // Update URL search params (and reset back to page 1 when filters change)
   const updateUrlParams = (next) => {
     const params = {};
+    if (next.status === "completed") params.status = "completed";
     if (next.search?.trim()) params.search = next.search.trim();
     if (next.category) params.category = next.category;
     if (next.dateFrom) params.dateFrom = next.dateFrom;
@@ -94,9 +98,21 @@ export default function BrowseEvents() {
     setSearchParams(params);
   };
 
+  const handleStatusChange = (nextStatus) => {
+    updateUrlParams({
+      status: nextStatus,
+      search: activeSearch,
+      category: activeCategory,
+      dateFrom: activeDateFrom,
+      dateTo: activeDateTo,
+      page: 1,
+    });
+  };
+
   const handleApplyFilters = (e) => {
     e.preventDefault();
     updateUrlParams({
+      status: activeStatus,
       search: searchInput,
       category: categoryInput,
       dateFrom: dateFromInput,
@@ -110,11 +126,12 @@ export default function BrowseEvents() {
     setCategoryInput("");
     setDateFromInput("");
     setDateToInput("");
-    setSearchParams({});
+    setSearchParams(activeStatus === "completed" ? { status: "completed" } : {});
   };
 
   const handlePageChange = (newPage) => {
     updateUrlParams({
+      status: activeStatus,
       search: activeSearch,
       category: activeCategory,
       dateFrom: activeDateFrom,
@@ -139,11 +156,40 @@ export default function BrowseEvents() {
       <div className="page-header">
         <div>
           <div className="page-eyebrow">Events Discovery</div>
-          <h1 className="page-title">Browse Events</h1>
+          <h1 className="page-title">
+            {activeStatus === "completed" ? "Past Events & Reviews" : "Browse Events"}
+          </h1>
         </div>
         <span className="font-mono text-muted" style={{ fontSize: "0.8rem" }}>
-          {loading ? "LOADING..." : `${pagination.total} ACTIVE EVENTS`}
+          {loading
+            ? "LOADING..."
+            : `${pagination.total} ${activeStatus === "completed" ? "PAST" : "ACTIVE"} EVENTS`}
         </span>
+      </div>
+
+      {/* Upcoming vs Past Events Toggle */}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "0.5rem",
+          marginBottom: "1rem",
+        }}
+      >
+        <button
+          type="button"
+          className={activeStatus === "active" ? "chip active" : "chip"}
+          onClick={() => handleStatusChange("active")}
+        >
+          Upcoming Events
+        </button>
+        <button
+          type="button"
+          className={activeStatus === "completed" ? "chip active" : "chip"}
+          onClick={() => handleStatusChange("completed")}
+        >
+          Past Events &amp; Reviews
+        </button>
       </div>
 
       {/* Search & Filter Form */}

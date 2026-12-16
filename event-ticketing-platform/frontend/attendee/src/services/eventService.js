@@ -5,6 +5,7 @@ export const getEvents = async (filters = {}) => {
   // Only include filters that actually have a value
   const params = {};
 
+  if (filters.status) params.status = filters.status;
   if (filters.search?.trim()) params.search = filters.search.trim();
   if (filters.category?.trim()) params.category = filters.category.trim();
   if (filters.dateFrom) params.dateFrom = filters.dateFrom;

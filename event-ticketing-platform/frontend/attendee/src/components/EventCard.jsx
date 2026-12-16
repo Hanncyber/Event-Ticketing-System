@@ -97,27 +97,38 @@ export default function EventCard({ event }) {
 
       {/* Ticket Stub Footer */}
       <div className="event-card-footer">
-        <div>
-          {minPrice === null ? (
-            <span className="text-muted">TBA</span>
-          ) : minPrice === 0 ? (
-            <strong>FREE</strong>
-          ) : (
-            <span>
-              <span className="text-muted">FROM </span>
-              <strong>{minPrice} EGP</strong>
+        {event.status === "completed" ? (
+          <>
+            <span className="text-muted">COMPLETED</span>
+            <span className="text-accent" style={{ fontWeight: 700 }}>
+              VIEW REVIEWS →
             </span>
-          )}
-        </div>
-
-        {totalRemaining > 0 ? (
-          <span className="text-success" style={{ fontWeight: 700 }}>
-            {totalRemaining} LEFT
-          </span>
+          </>
         ) : (
-          <span style={{ color: "var(--danger)", fontWeight: 700 }}>
-            SOLD OUT
-          </span>
+          <>
+            <div>
+              {minPrice === null ? (
+                <span className="text-muted">TBA</span>
+              ) : minPrice === 0 ? (
+                <strong>FREE</strong>
+              ) : (
+                <span>
+                  <span className="text-muted">FROM </span>
+                  <strong>{minPrice} EGP</strong>
+                </span>
+              )}
+            </div>
+
+            {totalRemaining > 0 ? (
+              <span className="text-success" style={{ fontWeight: 700 }}>
+                {totalRemaining} LEFT
+              </span>
+            ) : (
+              <span style={{ color: "var(--danger)", fontWeight: 700 }}>
+                SOLD OUT
+              </span>
+            )}
+          </>
         )}
       </div>
     </Link>
