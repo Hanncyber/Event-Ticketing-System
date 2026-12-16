@@ -17,8 +17,8 @@ export default function AttendeeLayout() {
         <div className="container navbar-inner">
           {/* Brand Logo */}
           <Link to="/" className="brand">
-            <span className="brand-mark">TK</span>
-            <span className="brand-name">Tazkara</span>
+            <span className="brand-name">FOMO</span>
+            <span className="brand-tagline">made me do it...</span>
           </Link>
 
           {/* Main Navigation */}
@@ -80,7 +80,11 @@ export default function AttendeeLayout() {
       <footer className="footer">
         <div className="container footer-inner">
           <span>
-            <strong style={{ color: "var(--ink)" }}>TAZKARA</strong> · ATTENDEE PORTAL
+            <strong style={{ color: "var(--ink)" }}>FOMO</strong>{" "}
+            <span className="brand-tagline" style={{ fontSize: "0.9rem" }}>
+              made me do it...
+            </span>{" "}
+            · ATTENDEE PORTAL
           </span>
           <span>DISCOVER · BOOK · CHECK IN WITH QR</span>
         </div>

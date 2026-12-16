@@ -66,7 +66,7 @@ export default function ReportFlagModal({ eventId, flaggedUserId }) {
         reason,
       });
 
-      setSuccess("Report submitted. Thank you for helping keep Tazkara safe.");
+      setSuccess("Report submitted. Thank you for helping keep FOMO safe.");
       setReason("");
     } catch (err) {
       const fields = getFieldErrors(err);
