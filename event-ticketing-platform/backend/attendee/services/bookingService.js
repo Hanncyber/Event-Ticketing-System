@@ -1,6 +1,7 @@
 const Event = require("../../shared/models/events");
 const Booking = require("../../shared/models/bookings");
 const Ticket = require("../../shared/models/tickets");
+const Payment = require("../../shared/models/payments");
 const AppError = require("../../shared/utils/AppError");
 const { generateQrCode } = require("../../shared/utils/qrCode");
 
@@ -269,6 +270,26 @@ exports.cancelBooking = async (bookingId, userId) => {
             "Booking is already cancelled",
             409,
             "ALREADY_CANCELLED"
+        );
+    }
+
+    const linkedPayment = await Payment.findOne({
+        booking: booking._id,
+    }).select("status").lean();
+
+    if (linkedPayment?.status === "pending") {
+        throw new AppError(
+            "This booking has a pending Paymob payment. Complete or wait for the payment to expire before cancelling it.",
+            409,
+            "PAYMENT_PENDING"
+        );
+    }
+
+    if (linkedPayment?.status === "paid" || linkedPayment?.status === "paid_late") {
+        throw new AppError(
+            "This booking has a Paymob payment. Cancellation is disabled until a refund workflow is implemented.",
+            409,
+            "REFUND_WORKFLOW_REQUIRED"
         );
     }
 

@@ -20,6 +20,10 @@ const attendeeEventRoutes = require("./attendee/routes/eventRoutes");
 const attendeeReviewRoutes = require("./attendee/routes/reviewRoutes");
 const attendeeBookingRoutes = require("./attendee/routes/bookingRoutes");
 const attendeeTicketRoutes = require("./attendee/routes/ticketRoutes");
+const attendeeAiRoutes = require(
+    "./attendee/routes/aiRoutes"
+);
+const paymentRoutes = require("./attendee/routes/paymentRoutes");
 
 const app = express();
 
@@ -123,7 +127,8 @@ app.use("/api/events", attendeeEventRoutes);
 app.use("/api/events", attendeeReviewRoutes);
 app.use("/api/bookings", attendeeBookingRoutes);
 app.use("/api/tickets", attendeeTicketRoutes);
-
+app.use("/api/ai", attendeeAiRoutes);
+app.use("/api/payments", paymentRoutes);
 // Other routes will be added here later:
 // app.use("/api/organizer", organizerRoutes);
 
