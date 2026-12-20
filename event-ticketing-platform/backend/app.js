@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -12,8 +11,15 @@ const errorMiddleware = require(
     "./shared/middleware/errorMiddleware"
 );
 
-// Authentication routes
+// Shared routes
 const authRoutes = require("./shared/routes/authRoutes");
+const flagRoutes = require("./shared/routes/flagRoutes");
+
+// Attendee routes
+const attendeeEventRoutes = require("./attendee/routes/eventRoutes");
+const attendeeReviewRoutes = require("./attendee/routes/reviewRoutes");
+const attendeeBookingRoutes = require("./attendee/routes/bookingRoutes");
+const attendeeTicketRoutes = require("./attendee/routes/ticketRoutes");
 
 const app = express();
 
@@ -50,23 +56,30 @@ const allowedOrigins = (
     "http://localhost:5173,http://localhost:5174"
 )
     .split(",")
-    .map((origin) => origin.trim());
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
 app.use(
-    cors({
-        origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) {
-                return callback(null, true);
-            }
+    cors((req, callback) => {
+        const origin = req.headers.origin;
+        const selfOrigin = `${req.protocol}://${req.get("host")}`;
 
-            callback(
-                new AppError(
-                    "Origin not allowed by CORS",
-                    403,
-                    "CORS_FORBIDDEN"
-                )
-            );
-        },
+        // Allow non-browser tools, same-origin requests (e.g. Swagger UI), and configured frontends
+        if (
+            !origin ||
+            origin === selfOrigin ||
+            allowedOrigins.includes(origin)
+        ) {
+            return callback(null, { origin: true });
+        }
+
+        callback(
+            new AppError(
+                "Origin not allowed by CORS",
+                403,
+                "CORS_FORBIDDEN"
+            )
+        );
     })
 );
 
@@ -101,12 +114,18 @@ app.use(
 // 6. API ROUTES
 // =======================================
 
-// Shared authentication routes
+// Shared routes
 app.use("/api/auth", authRoutes);
+app.use("/api/flags", flagRoutes);
+
+// Attendee routes
+app.use("/api/events", attendeeEventRoutes);
+app.use("/api/events", attendeeReviewRoutes);
+app.use("/api/bookings", attendeeBookingRoutes);
+app.use("/api/tickets", attendeeTicketRoutes);
 
 // Other routes will be added here later:
 // app.use("/api/organizer", organizerRoutes);
-// app.use("/api/attendee", attendeeRoutes);
 
 // =======================================
 // 7. NOT FOUND MIDDLEWARE
