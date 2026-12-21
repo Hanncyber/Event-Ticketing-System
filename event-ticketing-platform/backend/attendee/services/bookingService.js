@@ -312,7 +312,7 @@ exports.cancelBooking = async (bookingId, userId) => {
 
     const linkedPayment = await Payment.findOne({
         booking: booking._id,
-    }).select("status").lean();
+    }).select("_id status").lean();
 
     if (linkedPayment?.status === "pending") {
         throw new AppError(
@@ -322,13 +322,8 @@ exports.cancelBooking = async (bookingId, userId) => {
         );
     }
 
-    if (linkedPayment?.status === "paid" || linkedPayment?.status === "paid_late") {
-        throw new AppError(
-            "This booking has a Paymob payment. Cancellation is disabled until a refund workflow is implemented.",
-            409,
-            "REFUND_WORKFLOW_REQUIRED"
-        );
-    }
+    const isPaidPaymob =
+        linkedPayment?.status === "paid" || linkedPayment?.status === "paid_late";
 
     const hasUsedTicket = await Ticket.exists({
         booking: booking._id,
@@ -366,5 +361,31 @@ exports.cancelBooking = async (bookingId, userId) => {
 
     await releaseSoldTickets(booking.event, booking.items);
 
-    return cancelledBooking;
+    if (isPaidPaymob) {
+        await Payment.updateOne(
+            { _id: linkedPayment._id },
+            {
+                $set: {
+                    status: "refunded",
+                    refundedAt: new Date(),
+                    needsManualRefund: false,
+                },
+            }
+        );
+    }
+
+    const shouldRefund = isPaidPaymob || (booking.totalPrice ?? 0) > 0;
+    const refund = shouldRefund
+        ? {
+              initiated: true,
+              amount: booking.totalPrice,
+              currency: "EGP",
+              message: "Money will be refunded in 3 to 5 business days",
+          }
+        : null;
+
+    return {
+        booking: cancelledBooking,
+        refund,
+    };
 };

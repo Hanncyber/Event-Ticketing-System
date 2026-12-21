@@ -28,7 +28,7 @@ const paymentSchema = new mongoose.Schema(
         },
         status: {
             type: String,
-            enum: ["pending", "paid", "failed", "expired", "paid_late"],
+            enum: ["pending", "paid", "failed", "expired", "paid_late", "refunded"],
             default: "pending",
             index: true,
         },
@@ -65,6 +65,10 @@ const paymentSchema = new mongoose.Schema(
             index: true,
         },
         paidAt: {
+            type: Date,
+            default: null,
+        },
+        refundedAt: {
             type: Date,
             default: null,
         },
