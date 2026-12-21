@@ -35,7 +35,7 @@
 - **Booking (`bookings.js`):** `user`, `event`, `items[]` (non-empty: `ticketTypeId`, `ticketType`, `quantity >= 1`, `price >= 0`), `totalPrice`, `status` (`pending` | `confirmed` | `cancelled`, default `confirmed`), indexes `{ user, createdAt }`, `{ event, status }`, `timestamps`
 - **Ticket (`tickets.js`):** `booking`, `event`, `user`, `ticketTypeId`, `ticketType`, `qrCode` (unique), `status` (`valid` | `used` | `cancelled`), `checkedInAt`, indexes `{ event, status }`, `{ user }`, `{ booking }`, `timestamps`
 - **Review (`reviews.js`):** `event`, `user`, `rating` (`1..5`), `comment` (max `1000`), unique index `{ event, user }`, `timestamps`
-- **Flag (`flags.js`):** `flaggedBy`, `flaggedUser` (cannot equal `flaggedBy`), `event`, `type` (`no_show` | `cancelled_without_notice` | `misrepresented_event` | `inappropriate_content` | `fraud` | `spam` | `other`), `reason`, unique index `{ flaggedBy, flaggedUser, event }`, indexes `{ flaggedUser }`, `{ event }`, `timestamps` *(no moderation status fields)*
+- **Flag (`flags.js`):** `flaggedBy`, `flaggedUser` (cannot equal `flaggedBy`), `event`, `type` (`no_show` | `cancelled_without_notice` | `misrepresented_event` | `inappropriate_content` | `fraud` | `spam` | `other`), `reason`, `isRead` (default `false`), `readAt`, `actionTaken` (`none` | `removed_from_event`), `actionTakenAt`, unique index `{ flaggedBy, flaggedUser, event }`, indexes `{ flaggedUser, isRead }`, `{ event }`, `timestamps`
 - **Payment (`payments.js`):** `booking` (unique), `user`, `event`, `provider` (`paymob`), `status` (`pending` | `paid` | `failed` | `expired` | `paid_late`), `amountCents`, `currency` (`EGP`), `specialReference` (unique), `paymobIntentionId`, `paymobOrderId`, `paymobTransactionId`, `expiresAt`, `paidAt`, `failureReason`, `needsManualRefund`, `timestamps`
 
 ---
@@ -72,6 +72,9 @@
 | Reviews | `GET /api/events/:eventId/reviews` | Public | Implemented |
 | Flags | `POST /api/flags` | Authenticated | Implemented |
 | Flags | `GET /api/flags/me` | Authenticated | Implemented |
+| Flags | `GET /api/flags/against-me` | Authenticated | Implemented |
+| Flags | `PATCH /api/flags/:flagId/read` | Flagged User | Implemented |
+| Flags | `POST /api/flags/:flagId/remove-attendee` | Organizer (owner) | Implemented |
 | Flags | `POST /api/organizer/flags` | Organizer (owner) | Implemented |
 | Flags | `GET /api/organizer/flags` | Organizer | Implemented |
 | AI | `POST /api/ai/ask` | Public | Implemented |
@@ -260,6 +263,22 @@
 - **Purpose / Access:** View flags submitted by the logged-in user (`Authenticated`). Query: `eventId` (optional).
 - **200 Response:** `{ "success": true, "data": { "flags": [ ... ] } }`
 - **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`. **Models:** `Flag`, `Event`, `User`.
+
+### `GET http://localhost:5050/api/flags/against-me` `[Implemented]`
+- **Purpose / Access:** View flag notifications received by the logged-in user (`Authenticated` — attendee or organizer). Query: `unreadOnly` (`true` optional).
+- **200 Response:** `{ "success": true, "data": { "unreadCount": 1, "flags": [ ... ] } }`
+- **Errors:** `401 NO_TOKEN`. **Models:** `Flag`, `Event`, `User`.
+
+### `PATCH http://localhost:5050/api/flags/:flagId/read` `[Implemented]`
+- **Purpose / Access:** Mark a received flag notification as read (`Authenticated`, must be `flag.flaggedUser`). Path: `flagId`.
+- **200 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "isRead": true, "readAt": "..." } } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Model:** `Flag`.
+
+### `POST http://localhost:5050/api/flags/:flagId/remove-attendee` `[Implemented]`
+- **Purpose / Access:** Remove a flagged attendee from an organizer-owned event (`Organizer`, event owner). Path: `flagId`.
+- **200 Response:** `{ "success": true, "data": { "message": "Flagged attendee removed from event", "flag": { "_id": "...", "actionTaken": "removed_from_event", "actionTakenAt": "...", "isRead": false }, "cancelledBookingsCount": 1, "cancelledTicketsCount": 2 } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 ALREADY_REMOVED`. **Models:** `Flag`, `Booking`, `Ticket`, `Event`.
+- **Rules:** Cancels active bookings & `"valid"` tickets for that attendee on the event, atomically decrements `Event.ticketTypes[].sold` by `ticketTypeId`, marks `actionTaken = "removed_from_event"`, and resets `isRead = false` to notify the attendee.
 
 ### `POST http://localhost:5050/api/organizer/flags` `[Implemented]`
 - **Purpose / Access:** Flag an attendee (e.g., for `no_show`) on an organizer-owned event (`Organizer`, owner).
