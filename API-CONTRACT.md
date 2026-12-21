@@ -47,25 +47,31 @@
 | Auth | `POST /api/auth/register` | Public | Implemented |
 | Auth | `POST /api/auth/login` | Public | Implemented |
 | Auth | `GET /api/auth/me` | Authenticated | Implemented |
-| Events | `GET /api/events` | Public | Implemented |
-| Events | `GET /api/events/:eventId` | Public | Implemented |
-| Events | `POST /api/organizer/events` | Organizer | Planned |
-| Events | `GET /api/organizer/events` | Organizer | Planned |
-| Events | `PATCH /api/organizer/events/:eventId` | Organizer (owner) | Planned |
-| Events | `PATCH /api/organizer/events/:eventId/cancel` | Organizer (owner) | Planned |
+| Events | `GET /api/events` | Public | Planned |
+| Events | `GET /api/events/:eventId` | Public | Planned |
+| Events | `POST /api/organizer/events` | Organizer | Implemented |
+| Events | `GET /api/organizer/events` | Organizer | Implemented |
+| Events | `GET /api/organizer/events/:eventId` | Organizer (owner) | Implemented |
+| Events | `PATCH /api/organizer/events/:eventId` | Organizer (owner) | Implemented |
+| Events | `PATCH /api/organizer/events/:eventId/cancel` | Organizer (owner) | Implemented |
 | Bookings | `POST /api/bookings` | Attendee | Planned |
 | Bookings | `GET /api/bookings/me` | Attendee | Planned |
 | Bookings | `GET /api/bookings/:bookingId` | Owner / Event Organizer | Planned |
 | Bookings | `PATCH /api/bookings/:bookingId/cancel` | Attendee (owner) | Planned |
-| Bookings | `GET /api/organizer/events/:eventId/bookings` | Organizer (owner) | Planned |
-| Tickets | `GET /api/tickets/me` | Attendee | Implemented |
-| Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Implemented |
+| Bookings | `GET /api/organizer/bookings` | Organizer | Implemented |
+| Bookings | `GET /api/organizer/bookings/:bookingId` | Organizer (owner) | Implemented |
+| Bookings | `GET /api/organizer/events/:eventId/bookings` | Organizer (owner) | Implemented |
+| Attendees | `GET /api/organizer/events/:eventId/attendees` | Organizer (owner) | Implemented |
+| Dashboard | `GET /api/organizer/dashboard` | Organizer | Implemented |
+| Analytics | `GET /api/organizer/events/:eventId/analytics` | Organizer (owner) | Implemented |
+| Tickets | `GET /api/tickets/me` | Attendee | Planned |
+| Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Planned |
 | Tickets | `POST /api/organizer/tickets/check-in` | Organizer (owner) | Planned |
-| Reviews | `POST /api/events/:eventId/reviews` | Attendee | Implemented |
-| Reviews | `GET /api/events/:eventId/reviews` | Public | Implemented |
-| Flags | `POST /api/flags` | Authenticated | Implemented |
-| Flags | `GET /api/flags/me` | Authenticated | Implemented |
-| Flags | `GET /api/organizer/flags` | Organizer | Planned |
+| Reviews | `POST /api/events/:eventId/reviews` | Attendee | Planned |
+| Reviews | `GET /api/events/:eventId/reviews` | Public | Planned |
+| Flags | `POST /api/flags` | Authenticated | Planned |
+| Flags | `POST /api/organizer/flags` | Organizer (owner) | Implemented |
+| Flags | `GET /api/organizer/flags` | Organizer | Implemented |
 
 ---
 
@@ -81,14 +87,14 @@
 - **Body:** `{ "name": "Salma", "email": "salma@example.com", "password": "password123", "role": "attendee" }` (`role` optional, defaults to `"attendee"`).
 - **201 Response:** `{ "success": true, "data": { "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
 - **Errors:** `400 VALIDATION_ERROR`, `409 EMAIL_EXISTS`. **Model:** `User`.
-- **Rules:** Email trimmed/lowercased; password min 8 chars, hashed with bcrypt (`10` rounds); `role` restricted to `"attendee" | "organizer"`.
+- **Rules:** The normalized email is unique within its role. One email can have one attendee account and one organizer account. Passwords require at least 8 characters and use bcrypt with 10 rounds. The backend replaces the legacy email-only index at startup after creating the email-and-role index.
 
 ### `POST http://localhost:5050/api/auth/login`
 - **Purpose / Access:** Authenticate and receive JWT (`Public`).
-- **Body:** `{ "email": "salma@example.com", "password": "password123" }`
+- **Body:** `{ "email": "salma@example.com", "password": "password123", "role": "attendee" }`
 - **200 Response:** `{ "success": true, "data": { "token": "eyJ...", "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
 - **Errors:** `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`. **Model:** `User`.
-- **Rules:** HS256 JWT (`{ id, role }`), expires in `JWT_EXPIRES_IN` (`7d`). Same `401` message for bad email or password.
+- **Rules:** Send `role` to select the intended account. Older clients that omit it select the attendee account when it exists and otherwise select the organizer account. Incorrect credentials return the same `401` message. JWT expiry uses `JWT_EXPIRES_IN` (`7d` by default).
 
 ### `GET http://localhost:5050/api/auth/me`
 - **Purpose / Access:** Current user profile (`Authenticated`). Header: `Authorization: Bearer <token>`.
@@ -97,7 +103,7 @@
 
 ---
 
-## 5. Events & Embedded Ticket Types `[Planned]`
+## 5. Events & Embedded Ticket Types
 
 *Ticket types live inside `Event.ticketTypes` — no separate `TicketType` model.*
 
@@ -112,33 +118,44 @@
 - **Errors:** `400 INVALID_ID`, `404 NOT_FOUND`. **Model:** `Event`.
 
 ### `POST http://localhost:5050/api/organizer/events`
-- **Purpose / Access:** Create event with embedded ticket types (`Organizer`). Header: `Bearer <token>`.
-- **Body:** `{ "title": "Tech Summit", "description": "Annual conf", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "imageUrl": "", "ticketTypes": [{ "name": "VIP", "price": 500, "quantity": 50 }] }`
-- **201 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "organizer": "...", "status": "active", "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 0 }] } } }`
-- **Errors:** `400 VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`. **Model:** `Event`.
-- **Rules:** Uses `validateCreateEvent`; `organizer` comes from `req.user._id`; client cannot pass `sold`; ticket type names within an event should be unique.
+- **Access** requires an organizer's `Authorization: Bearer <token>`. The same authentication and role checks apply to all organizer event operations below.
+- **Required fields** are non-empty strings `title`, `category`, and `venue`, plus `date` and a non-empty `ticketTypes` array. `description` and `imageUrl` are optional and default to empty strings. A non-empty `imageUrl` must use HTTP or HTTPS.
+- **Dates** use ISO 8601 date-time strings with an explicit timezone on create and update, for example `2026-12-20T18:00:00.000Z` or `2026-12-20T20:00:00+02:00`. Responses use UTC.
+- **Ticket types** require a non-empty `name`, a non-negative numeric `price`, and a non-negative integer `quantity`. Names are unique within an event after trimming and ignoring case.
+- **Request example** `{ "title": "Alice's Concert", "category": "Music", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "ticketTypes": [{ "name": "General Admission", "price": 250, "quantity": 100 }] }`
+- **201 Created** returns `{ "success": true, "data": { "event": { "_id": "65f1a2b3c4d5e6f7a8b9c001", "title": "Alice's Concert", "description": "", "category": "Music", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "imageUrl": "", "organizer": "65f1a2b3c4d5e6f7a8b9c002", "status": "active", "ticketTypes": [{ "_id": "65f1a2b3c4d5e6f7a8b9c003", "name": "General Admission", "price": 250, "quantity": 100, "sold": 0 }] } } }`
+- **Server-managed fields** include the generated event and ticket type IDs, `organizer` from `req.user._id`, initial status `active`, and initial `sold: 0` for each ticket type. Clients must omit these fields on create.
+- **Errors** include `400 VALIDATION_ERROR`, `401` for authentication errors, and `403 FORBIDDEN` for a non-organizer. A missing title returns `{ "success": false, "message": "Event validation failed", "code": "VALIDATION_ERROR", "errors": [{ "field": "title", "message": "title must be a non-empty string" }] }`.
 
 ### `GET http://localhost:5050/api/organizer/events`
-- **Purpose / Access:** List organizer's own events (`Organizer`). Query: `status`.
-- **200 Response:** `{ "success": true, "data": { "events": [ ... ] } }`
-- **Errors:** `401 NO_TOKEN`, `403 FORBIDDEN`. **Model:** `Event`. **Rules:** Filtered by `{ organizer: req.user._id }`.
+- **Access** is scoped to `{ organizer: req.user._id }`. The optional `status` query parameter accepts `active`, `cancelled`, or `completed`. Omitting `status` returns events in all statuses.
+- **200 OK** returns `{ "success": true, "data": { "events": [ ... ] } }` with the same event shape as create. The list is unpaginated and returns an empty array when no events match.
+- **Errors** include `400 VALIDATION_ERROR` for an invalid status filter, `401` for authentication errors, and `403 FORBIDDEN` for a non-organizer.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId`
+- **Access** is limited to the owning organizer. Look up the event by `{ _id: eventId, organizer: req.user._id }`. All event statuses are eligible.
+- **200 OK** returns `{ "success": true, "data": { "event": { ... } } }` with the same event shape as create, including embedded ticket types.
+- **Errors** include `400 INVALID_ID` for a malformed `eventId`, `401` for authentication errors, `403 FORBIDDEN` for a non-organizer, and `404 NOT_FOUND` for either a missing event or one owned by another organizer.
 
 ### `PATCH http://localhost:5050/api/organizer/events/:eventId`
-- **Purpose / Access:** Update own event fields or `ticketTypes` (`Organizer`, owner). Path: `eventId`.
-- **Body:** `{ "venue": "New Arena", "ticketTypes": [{ "name": "VIP", "price": 550, "quantity": 60 }] }`
-- **200 Response:** `{ "success": true, "data": { "event": { ... } } }`
-- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 EVENT_NOT_ACTIVE`. **Model:** `Event`.
-- **Rules:** Uses `validateUpdateEvent` (blocks `status` and `sold`). Service must preserve existing `sold` counts and reject `quantity < sold`.
+- **Access** is limited to the owning organizer and requires an `active` event.
+- **Editable fields** are `title`, `description`, `category`, `date`, `venue`, `imageUrl`, and `ticketTypes`. Supply at least one editable field. The server manages `organizer`, `status`, and `sold`.
+- **Ticket type updates** use the embedded `_id` from the event response to identify an existing type. Each supplied entry includes `name`, `price`, and `quantity`. An entry without `_id` adds a new type with `sold: 0`. Omitted types stay on the event. A malformed, repeated, or unknown ticket type `_id` produces `400 VALIDATION_ERROR` on the affected entry.
+- **Capacity changes** preserve the existing `sold` count. If Alice has sold 30 General Admission tickets, `quantity: 30` passes the capacity check. A value of `29` returns `400 VALIDATION_ERROR` with an entry for `ticketTypes.0.quantity` when it is the first entry.
+- **Request example** `{ "ticketTypes": [{ "_id": "65f1a2b3c4d5e6f7a8b9c003", "name": "General Admission", "price": 250, "quantity": 30 }] }`
+- **200 OK** returns `{ "success": true, "data": { "event": { ... } } }` with the updated event and all its ticket types.
+- **Errors** include `400 VALIDATION_ERROR | INVALID_ID`, `401` for authentication errors, `403 FORBIDDEN` for a non-organizer, `404 NOT_FOUND` for a missing event or one owned by another organizer, and `409 EVENT_NOT_ACTIVE` for a cancelled or completed event.
+- **Concurrent changes** are checked against the latest stored ticket counts. If the event keeps changing and the update cannot be saved after retries, the endpoint returns `409 EVENT_UPDATE_CONFLICT`.
 
 ### `PATCH http://localhost:5050/api/organizer/events/:eventId/cancel`
-- **Purpose / Access:** Cancel own event (`Organizer`, owner). Path: `eventId`. No body.
-- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "status": "cancelled" } } }`
-- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Event`, `Booking`, `Ticket`.
-- **Rules:** Sets `Event.status = "cancelled"` and cancels related active bookings/valid tickets.
+- **Access** is limited to the owning organizer. The request has no body.
+- **Status transition** changes an `active` event to `cancelled` and cancels its `pending` or `confirmed` bookings and `valid` tickets. All changes commit in one MongoDB transaction before the response. The MongoDB deployment must support transactions.
+- **200 OK** returns `{ "success": true, "data": { "event": { "_id": "65f1a2b3c4d5e6f7a8b9c001", "status": "cancelled" } } }`. Retrying a completed cancellation returns the same success response without repeating the transition.
+- **Errors** include `400 INVALID_ID`, `401` for authentication errors, `403 FORBIDDEN` for a non-organizer, `404 NOT_FOUND` for a missing event or one owned by another organizer, and `409 EVENT_NOT_ACTIVE` for a `completed` event.
 
 ---
 
-## 6. Bookings `[Planned]`
+## 6. Bookings & Attendee Roster
 
 ### `POST http://localhost:5050/api/bookings`
 - **Purpose / Access:** Book tickets for an active event (`Attendee`).
@@ -163,10 +180,27 @@
 - **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 ALREADY_CANCELLED | TICKET_ALREADY_USED`. **Models:** `Booking`, `Event`, `Ticket`.
 - **Rules:** Blocks cancel if any ticket is `"used"`; marks booking & tickets `"cancelled"` and decrements `Event.ticketTypes[].sold`.
 
-### `GET http://localhost:5050/api/organizer/events/:eventId/bookings`
-- **Purpose / Access:** View all bookings for an organizer's event (`Organizer`, owner). Path: `eventId`.
-- **200 Response:** `{ "success": true, "data": { "bookings": [ ... ] } }`
-- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Booking`, `Event`, `User`.
+### `GET http://localhost:5050/api/organizer/bookings` `[Implemented]`
+- **Purpose / Access:** List bookings across all events owned by the authenticated organizer (`Organizer`). Query: `eventId`, `status` (`pending` | `confirmed` | `cancelled`), `search` (attendee name/email), `page`, `limit` (`1..100`).
+- **200 Response:** `{ "success": true, "data": { "bookings": [{ "_id": "...", "user": { "_id": "...", "name": "Salma", "email": "salma@example.com" }, "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "items": [ ... ], "totalPrice": 1000, "status": "confirmed" }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (if `eventId` is missing or owned by another organizer). **Models:** `Booking`, `Event`, `User`.
+- **Rules:** Scoped strictly to events owned by `req.user._id`. User responses include `_id`, `name`, `email` only (never `password`).
+
+### `GET http://localhost:5050/api/organizer/bookings/:bookingId` `[Implemented]`
+- **Purpose / Access:** View one booking's details and its tickets for an organizer-owned event (`Organizer`, owner). Path: `bookingId`.
+- **200 Response:** `{ "success": true, "data": { "booking": { "_id": "...", "user": { "_id": "...", "name": "Salma", "email": "salma@example.com" }, "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "items": [ ... ], "totalPrice": 1000, "status": "confirmed" }, "tickets": [{ "_id": "...", "ticketTypeId": "...", "ticketType": "VIP", "qrCode": "TKT-...", "status": "valid", "checkedInAt": null }] } }`
+- **Errors:** `400 INVALID_ID`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing booking or belongs to another organizer's event). **Models:** `Booking`, `Event`, `Ticket`, `User`.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId/bookings` `[Implemented]`
+- **Purpose / Access:** View paginated bookings for one organizer-owned event (`Organizer`, owner). Path: `eventId`. Query: `status`, `search`, `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "bookings": [ ... ], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing event or owned by another organizer). **Models:** `Booking`, `Event`, `User`.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId/attendees` `[Implemented]`
+- **Purpose / Access:** View aggregated attendee roster for one organizer-owned event (`Organizer`, owner). Path: `eventId`. Query: `bookingStatus` (`pending` | `confirmed` | `cancelled`), `checkInStatus` (`checked_in` | `partial` | `not_checked_in`), `search`, `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "event": { ... }, "attendees": [{ "attendee": { "_id": "...", "name": "Salma", "email": "salma@example.com" }, "bookingSummary": { "bookingCount": 1, "bookingStatuses": ["confirmed"], "totalTicketsBooked": 2, "confirmedBookingValue": 1000, "latestBookingAt": "..." }, "tickets": { "total": 2, "valid": 1, "used": 1, "cancelled": 0, "lastCheckedInAt": "..." }, "checkInStatus": "partial", "isFlagged": false, "flag": null }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing event or owned by another organizer). **Models:** `Booking`, `Event`, `Ticket`, `User`, `Flag`.
+- **Rules:** Grouped per unique attendee (`user`). Confirmed totals are labelled `confirmedBookingValue` (not cash revenue). Passwords and private fields are omitted.
 
 ---
 
@@ -207,7 +241,7 @@
 
 ---
 
-## 9. Flags `[Planned]`
+## 9. Flags
 
 ### `POST http://localhost:5050/api/flags` `[Implemented]`
 - **Purpose / Access:** Report an organizer or attendee for an event (`Authenticated`).
@@ -221,16 +255,39 @@
 - **200 Response:** `{ "success": true, "data": { "flags": [ ... ] } }`
 - **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`. **Models:** `Flag`, `Event`, `User`.
 
-### `GET http://localhost:5050/api/organizer/flags`
-- **Purpose / Access:** View flags for organizer's events (`Organizer`). Query: `eventId` (optional).
-- **200 Response:** `{ "success": true, "data": { "flags": [ ... ] } }`
-- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`.
+### `POST http://localhost:5050/api/organizer/flags` `[Implemented]`
+- **Purpose / Access:** Flag an attendee (e.g., for `no_show`) on an organizer-owned event (`Organizer`, owner).
+- **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "no_show", "reason": "Attendee booked 2 VIP tickets and did not show up." }`
+- **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": { "_id": "...", "name": "Org", "email": "org@example.com", "role": "organizer" }, "flaggedUser": { "_id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" }, "event": { "_id": "...", "title": "Tech Summit", "date": "...", "venue": "Cairo Hall", "status": "active" }, "type": "no_show", "reason": "..." } } }`
+- **Errors:** `400 VALIDATION_ERROR | NO_BOOKING_FOR_EVENT`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 DUPLICATE`. **Models:** `Flag`, `Event`, `Booking`, `User`.
+- **Rules:** `flaggedBy` always comes from `req.user._id` (rejected if sent in body). Blocks self-flagging, requires the event to belong to the organizer, requires `flaggedUserId` to have booked the event, and enforces one flag per `(flaggedBy, flaggedUser, event)`.
+
+### `GET http://localhost:5050/api/organizer/flags` `[Implemented]`
+- **Purpose / Access:** View paginated flags for the organizer's events (`Organizer`). Query: `eventId` (optional), `type` (optional), `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "flags": [ ... ], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 INVALID_ID | VALIDATION_ERROR`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (if `eventId` is missing or owned by another organizer). **Models:** `Flag`, `Event`, `User`.
 
 ---
 
-## 10. Implementation Checklist & Order
+## 10. Organizer Dashboard & Analytics `[Implemented]`
+
+### `GET http://localhost:5050/api/organizer/dashboard`
+- **Purpose / Access:** Organizer-wide performance overview, upcoming events, and recent bookings (`Organizer`). Scoped strictly to events owned by `req.user._id`.
+- **200 Response:** `{ "success": true, "data": { "summary": { "events": { "total": 2, "active": 2, "cancelled": 0, "completed": 0 }, "inventory": { "totalCapacity": 250, "totalSold": 40, "remainingTickets": 210, "sellThroughRate": 16 }, "bookings": { "total": 15, "confirmed": 12, "pending": 1, "cancelled": 2, "confirmedBookingValue": 14500 }, "tickets": { "total": 45, "valid": 28, "used": 12, "cancelled": 5, "checkInRate": 30 }, "reviews": { "totalReviews": 4, "averageRating": 4.5 }, "flags": { "totalFlags": 1 } }, "upcomingEvents": [ ... ], "recentBookings": [ ... ] } }`
+- **Errors:** `401`, `403 FORBIDDEN`. **Models:** `Event`, `Booking`, `Ticket`, `Review`, `Flag`, `User`.
+- **Rules:** Confirmed booking totals are labelled `confirmedBookingValue` (not settled cash revenue). `checkInRate` is computed as `used / (valid + used) * 100`.
+
+### `GET http://localhost:5050/api/organizer/events/:eventId/analytics`
+- **Purpose / Access:** Detailed analytics and per-ticket-type breakdown for one organizer-owned event (`Organizer`, owner). Path: `eventId`.
+- **200 Response:** `{ "success": true, "data": { "event": { "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "...", "venue": "Cairo Hall", "status": "active" }, "inventory": { "totalCapacity": 250, "totalSold": 40, "remainingTickets": 210, "sellThroughRate": 16 }, "bookings": { "total": 15, "confirmed": 12, "pending": 1, "cancelled": 2, "uniqueActiveAttendees": 11, "confirmedBookingValue": 14500 }, "tickets": { "total": 45, "valid": 28, "used": 12, "cancelled": 5, "checkInRate": 30 }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10, "remaining": 40, "sellThroughRate": 20, "confirmedBookingValue": 5000, "tickets": { "valid": 6, "used": 4, "cancelled": 0, "checkInRate": 40 } }], "reviews": { "totalReviews": 4, "averageRating": 4.5 }, "flags": { "totalFlags": 1 } } }`
+- **Errors:** `400 INVALID_ID`, `401`, `403 FORBIDDEN`, `404 NOT_FOUND` (missing event or owned by another organizer). **Models:** `Event`, `Booking`, `Ticket`, `Review`, `Flag`.
+
+---
+
+## 11. Implementation Checklist & Order
 
 1. **Implemented & working:** `app.js`, `server.js`, `database.js`, `swagger.js`, `AppError.js`, `asyncHandler.js`, `errorMiddleware.js`, `authMiddleware.js`, `GET /api/health`, `GET /api-docs`, `POST /api/auth/register` (supports `attendee` & `organizer`), `POST /api/auth/login`, `GET /api/auth/me`, all 6 Mongoose models.
-2. **Exists in source, not connected yet:** `shared/middleware/roleMiddleware.js`, `organizer/validators/eventValidator.js`.
-3. **Still needs implementation:** Organizer events (`organizer/routes/eventRoutes.js`, controller, service) -> Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Flags -> Frontend integration.
-4. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.
+2. **Organizer event creation, list, detail, update, and cancellation are implemented.** List, detail, update, and cancellation queries are scoped to the signed-in organizer.
+3. **Organizer bookings, attendee roster, flagging, dashboard, and event analytics are implemented** (`GET /api/organizer/bookings`, `GET /api/organizer/bookings/:bookingId`, `GET /api/organizer/events/:eventId/bookings`, `GET /api/organizer/events/:eventId/attendees`, `POST /api/organizer/flags`, `GET /api/organizer/flags`, `GET /api/organizer/dashboard`, `GET /api/organizer/events/:eventId/analytics`).
+4. **Still needs implementation:** Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Attendee Flags -> Frontend integration.
+5. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.

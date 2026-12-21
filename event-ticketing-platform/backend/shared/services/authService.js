@@ -14,28 +14,43 @@ const toPublicUser = (user) => ({
 
 exports.toPublicUser = toPublicUser;
 
-exports.register = async ({ name, email, password, role }) => {
+function duplicateAccountError() {
+    return new AppError("This email is already registered for this account type", 409, "EMAIL_EXISTS");
+}
+
+exports.register = async ({ name, email, password, role = "attendee" }) => {
     const normalizedEmail = email.trim().toLowerCase();
 
-    const exists = await User.exists({ email: normalizedEmail });
-    if (exists) throw new AppError("Email already registered", 409, "EMAIL_EXISTS");
+    const exists = await User.exists({ email: normalizedEmail, role });
+    if (exists) throw duplicateAccountError();
 
     // Only the hash is stored, never the real password
     const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
-    const user = await User.create({
-        name: name.trim(),
-        email: normalizedEmail,
-        password: hashedPassword,
-        role: role || "attendee",
-    });
-
-    return toPublicUser(user);
+    try {
+        const user = await User.create({
+            name: name.trim(),
+            email: normalizedEmail,
+            password: hashedPassword,
+            role,
+        });
+        return toPublicUser(user);
+    } catch (error) {
+        // The unique index also covers registrations that arrive at the same time.
+        if (error.code === 11000 && error.keyPattern?.email && error.keyPattern?.role) {
+            throw duplicateAccountError();
+        }
+        throw error;
+    }
 };
 
-exports.login = async ({ email, password }) => {
+exports.login = async ({ email, password, role }) => {
     const normalizedEmail = email.trim().toLowerCase();
-    const user = await User.findOne({ email: normalizedEmail }).select("+password");
+    let user = await User.findOne({ email: normalizedEmail, role: role ?? "attendee" }).select("+password");
+    // Older Attendee clients omit the role. Preserve their sign-in and the organizer-only case.
+    if (!user && role === undefined) {
+        user = await User.findOne({ email: normalizedEmail, role: "organizer" }).select("+password");
+    }
 
     // Same error whether the email or the password is wrong
     const isMatch = user && (await bcrypt.compare(password, user.password));

@@ -13,6 +13,9 @@ const errorMiddleware = require(
 
 // Shared routes
 const authRoutes = require("./shared/routes/authRoutes");
+const organizerEventRoutes = require("./organizer/routes/eventRoutes");
+const organizerAttendeeRoutes = require("./organizer/routes/attendeeRoutes");
+const organizerDashboardRoutes = require("./organizer/routes/organizerRoutes");
 const flagRoutes = require("./shared/routes/flagRoutes");
 
 // Attendee routes
@@ -120,6 +123,12 @@ app.use(
 
 // Shared routes
 app.use("/api/auth", authRoutes);
+app.use("/api/organizer/events", organizerEventRoutes);
+app.use("/api/organizer", organizerAttendeeRoutes);
+app.use("/api/organizer", organizerDashboardRoutes);
+
+// Other routes will be added here later:
+// app.use("/api/attendee", attendeeRoutes);
 app.use("/api/flags", flagRoutes);
 
 // Attendee routes

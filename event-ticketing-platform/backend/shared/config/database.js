@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const ensureUserIndexes = require("./userIndexes");
 
 const connectDB = async () => {
     if (!process.env.MONGO_URI) {
@@ -9,6 +10,7 @@ const connectDB = async () => {
         const connection = await mongoose.connect(
             process.env.MONGO_URI
         );
+        await ensureUserIndexes();
 
         console.log(
             `MongoDB connected: ${connection.connection.host}`

@@ -22,7 +22,7 @@ const SALT_ROUNDS = 10;
 const DEMO_PASSWORD = "password123";
 
 const findOrCreateUser = async ({ name, email, role }) => {
-    let user = await User.findOne({ email });
+    let user = await User.findOne({ email, role });
 
     if (!user) {
         const hashedPassword = await bcrypt.hash(DEMO_PASSWORD, SALT_ROUNDS);
