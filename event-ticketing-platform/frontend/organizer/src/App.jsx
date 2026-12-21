@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import EventDialog, { CancelEventDialog } from "./components/EventForm";
 import OrganizerLayout from "./layouts/OrganizerLayout";
 import AuthForm from "./pages/AuthForm";
@@ -99,7 +99,7 @@ function buildActivityFromBookings(recentBookings) {
       id: booking._id,
       eventId: booking.event ? booking.event._id : "",
       eventTitle: booking.event ? booking.event.title : "Event",
-      type: "Order",
+      type: booking.status === "cancelled" ? "Cancelled" : "Order",
       tier: tierName,
       quantity: totalQuantity,
       at: booking.createdAt,
@@ -111,6 +111,7 @@ function buildActivityFromBookings(recentBookings) {
 
 function Workspace({ user, onSignOut }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [events, setEvents] = useState([]);
   const [activity, setActivity] = useState([]);
   const [dashboard, setDashboard] = useState(null);
@@ -121,8 +122,10 @@ function Workspace({ user, onSignOut }) {
 
   const selectedEvent = events.find((event) => event.id === (dialog ? dialog.eventId : null));
 
-  async function fetchWorkspaceData() {
-    setLoading(true);
+  async function fetchWorkspaceData(showLoading) {
+    if (showLoading) {
+      setLoading(true);
+    }
     setError("");
 
     try {
@@ -140,8 +143,8 @@ function Workspace({ user, onSignOut }) {
   }
 
   useEffect(() => {
-    fetchWorkspaceData();
-  }, []);
+    fetchWorkspaceData(false);
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!notice) return;
@@ -162,54 +165,25 @@ function Workspace({ user, onSignOut }) {
   }
 
   async function handleSaveEvent(values) {
-    if (selectedEvent) {
-      const firstTier = selectedEvent.ticketTypes[0];
-      let otherCapacity = 0;
-      for (let i = 1; i < selectedEvent.ticketTypes.length; i++) {
-        otherCapacity += selectedEvent.ticketTypes[i].quantity || 0;
-      }
-
-      const updatePayload = {
-        title: values.title,
-        description: values.description,
-        category: values.category,
-        date: values.date,
-        venue: values.venue,
-        imageUrl: values.imageUrl,
-        ticketTypes: [
-          {
-            _id: firstTier._id,
-            name: firstTier.name,
-            price: values.price,
-            quantity: values.capacity - otherCapacity,
-          },
-        ],
-      };
-
-      await updateEvent(selectedEvent.id, updatePayload);
-      await fetchWorkspaceData();
-      setNotice("Event updated.");
-      closeDialog();
-      return;
-    }
-
-    const createPayload = {
+    const payload = {
       title: values.title,
       description: values.description,
       category: values.category,
       date: values.date,
       venue: values.venue,
       imageUrl: values.imageUrl,
-      ticketTypes: [
-        {
-          name: "General Admission",
-          price: values.price,
-          quantity: values.capacity,
-        },
-      ],
+      ticketTypes: values.ticketTypes,
     };
 
-    await createEvent(createPayload);
+    if (selectedEvent) {
+      await updateEvent(selectedEvent.id, payload);
+      await fetchWorkspaceData();
+      setNotice("Event updated.");
+      closeDialog();
+      return;
+    }
+
+    await createEvent(payload);
     await fetchWorkspaceData();
     setNotice("Event created.");
     closeDialog();
@@ -242,7 +216,7 @@ function Workspace({ user, onSignOut }) {
               dashboard={dashboard}
               loading={loading}
               error={error}
-              onRetry={fetchWorkspaceData}
+              onRetry={() => fetchWorkspaceData(true)}
             />
           }
         />
@@ -253,7 +227,7 @@ function Workspace({ user, onSignOut }) {
               events={events}
               loading={loading}
               error={error}
-              onRetry={fetchWorkspaceData}
+              onRetry={() => fetchWorkspaceData(true)}
               onCreate={() => openEventForm()}
               onEdit={openEventForm}
               onCancel={openCancelDialog}

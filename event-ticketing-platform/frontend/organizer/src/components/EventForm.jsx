@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { categories } from "../data/mockOrganizer";
-import { formatDateForInput, formatNumber } from "../data/formatters";
-import { getEventTotals } from "../services/eventService";
+import { formatDateForInput } from "../data/formatters";
 
 export default function EventDialog({ event, onSave, onClose }) {
   return (
@@ -49,19 +48,27 @@ export function CancelEventDialog({ event, onCancel, onClose }) {
 }
 
 function EventForm({ event, onSave, onClose }) {
-  const firstTier = event && event.ticketTypes && event.ticketTypes.length > 0 ? event.ticketTypes[0] : null;
-  const totalCapacity = event ? getEventTotals(event).capacity : "";
-  const hasMoreTiers = event && event.ticketTypes && event.ticketTypes.length > 1;
-
-  let otherTiersCapacity = 0;
-  if (event && event.ticketTypes) {
-    for (let i = 1; i < event.ticketTypes.length; i++) {
-      otherTiersCapacity += event.ticketTypes[i].quantity || 0;
+  const startingTickets = [];
+  if (event && event.ticketTypes && event.ticketTypes.length > 0) {
+    for (let i = 0; i < event.ticketTypes.length; i++) {
+      const tier = event.ticketTypes[i];
+      startingTickets.push({
+        _id: tier._id || "",
+        name: tier.name || "",
+        price: String(tier.price),
+        quantity: String(tier.quantity),
+        sold: tier.sold || 0,
+      });
     }
+  } else {
+    startingTickets.push({
+      _id: "",
+      name: "General Admission",
+      price: "",
+      quantity: "",
+      sold: 0,
+    });
   }
-
-  const firstTierSold = firstTier && firstTier.sold ? firstTier.sold : 0;
-  const minimumCapacity = firstTier ? Math.max(1, otherTiersCapacity + firstTierSold) : 1;
 
   const [title, setTitle] = useState(event ? event.title || "" : "");
   const [description, setDescription] = useState(event ? event.description || "" : "");
@@ -69,10 +76,45 @@ function EventForm({ event, onSave, onClose }) {
   const [date, setDate] = useState(event ? formatDateForInput(event.date) : "");
   const [venue, setVenue] = useState(event ? event.venue || "" : "");
   const [imageUrl, setImageUrl] = useState(event ? event.imageUrl || "" : "");
-  const [price, setPrice] = useState(firstTier ? String(firstTier.price) : "");
-  const [capacity, setCapacity] = useState(totalCapacity !== "" ? String(totalCapacity) : "");
+  const [ticketTypes, setTicketTypes] = useState(startingTickets);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  function handleTicketChange(index, field, value) {
+    const updatedList = [];
+    for (let i = 0; i < ticketTypes.length; i++) {
+      if (i === index) {
+        updatedList.push({ ...ticketTypes[i], [field]: value });
+      } else {
+        updatedList.push(ticketTypes[i]);
+      }
+    }
+    setTicketTypes(updatedList);
+  }
+
+  function handleAddTicketType() {
+    setTicketTypes([
+      ...ticketTypes,
+      {
+        _id: "",
+        name: "",
+        price: "",
+        quantity: "",
+        sold: 0,
+      },
+    ]);
+  }
+
+  function handleRemoveTicketType(index) {
+    if (ticketTypes.length <= 1) return;
+    const updatedList = [];
+    for (let i = 0; i < ticketTypes.length; i++) {
+      if (i !== index) {
+        updatedList.push(ticketTypes[i]);
+      }
+    }
+    setTicketTypes(updatedList);
+  }
 
   async function handleSubmit(formEvent) {
     formEvent.preventDefault();
@@ -82,8 +124,6 @@ function EventForm({ event, onSave, onClose }) {
     const cleanDescription = description.trim();
     const cleanVenue = venue.trim();
     const cleanImageUrl = imageUrl.trim();
-    const priceNumber = Number(price);
-    const capacityNumber = Number(capacity);
 
     if (!cleanTitle || !cleanVenue) {
       setError("Enter an event title and venue.");
@@ -93,16 +133,6 @@ function EventForm({ event, onSave, onClose }) {
     const parsedDate = new Date(date);
     if (!date || isNaN(parsedDate.getTime())) {
       setError("Enter a valid event date and time.");
-      return;
-    }
-
-    if (price === "" || isNaN(priceNumber) || priceNumber < 0) {
-      setError("Enter a valid ticket price.");
-      return;
-    }
-
-    if (capacity === "" || !Number.isInteger(capacityNumber) || capacityNumber < minimumCapacity) {
-      setError("Enter a capacity of at least " + formatNumber(minimumCapacity) + ".");
       return;
     }
 
@@ -119,6 +149,59 @@ function EventForm({ event, onSave, onClose }) {
       }
     }
 
+    if (ticketTypes.length === 0) {
+      setError("Add at least one ticket type.");
+      return;
+    }
+
+    const readyTickets = [];
+    const usedNames = [];
+
+    for (let i = 0; i < ticketTypes.length; i++) {
+      const tier = ticketTypes[i];
+      const cleanName = tier.name.trim();
+      const priceNumber = Number(tier.price);
+      const quantityNumber = Number(tier.quantity);
+      const minQuantity = tier._id ? Math.max(1, tier.sold || 0) : 1;
+
+      if (!cleanName) {
+        setError("Enter a name for ticket type #" + (i + 1) + ".");
+        return;
+      }
+
+      const lowerName = cleanName.toLowerCase();
+      if (usedNames.includes(lowerName)) {
+        setError("Ticket type names must be unique (" + cleanName + " is repeated).");
+        return;
+      }
+      usedNames.push(lowerName);
+
+      if (tier.price === "" || isNaN(priceNumber) || priceNumber < 0) {
+        setError("Enter a valid price for " + cleanName + ".");
+        return;
+      }
+
+      if (tier.quantity === "" || !Number.isInteger(quantityNumber) || quantityNumber < minQuantity) {
+        setError("Quantity for " + cleanName + " must be a whole number of at least " + minQuantity + ".");
+        return;
+      }
+
+      if (tier._id) {
+        readyTickets.push({
+          _id: tier._id,
+          name: cleanName,
+          price: priceNumber,
+          quantity: quantityNumber,
+        });
+      } else {
+        readyTickets.push({
+          name: cleanName,
+          price: priceNumber,
+          quantity: quantityNumber,
+        });
+      }
+    }
+
     setError("");
     setSaving(true);
 
@@ -130,8 +213,7 @@ function EventForm({ event, onSave, onClose }) {
         date: parsedDate.toISOString(),
         venue: cleanVenue,
         imageUrl: cleanImageUrl,
-        price: priceNumber,
-        capacity: capacityNumber,
+        ticketTypes: readyTickets,
       });
     } catch (err) {
       setError(err.message || "Could not save the event.");
@@ -206,36 +288,93 @@ function EventForm({ event, onSave, onClose }) {
             placeholder="https://example.com/event.jpg"
           />
         </label>
-        <label className="form-field">
-          <span className="mono">{hasMoreTiers ? firstTier.name + " price (EGP)" : "Ticket price (EGP)"}</span>
-          <input
-            name="price"
-            type="number"
-            min="0"
-            step="0.01"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            required
-          />
-        </label>
-        <label className="form-field">
-          <span className="mono">Total capacity</span>
-          <input
-            name="capacity"
-            type="number"
-            min={minimumCapacity}
-            step="1"
-            value={capacity}
-            onChange={(e) => setCapacity(e.target.value)}
-            required
-          />
-        </label>
       </div>
-      {hasMoreTiers && (
-        <p className="form-help">
-          Capacity includes all ticket tiers. Minimum {formatNumber(minimumCapacity)} based on existing ticket inventory.
-        </p>
-      )}
+
+      <div className="ticket-types-section">
+        <div className="ticket-types-header">
+          <span className="mono">Ticket types</span>
+          <button
+            type="button"
+            className="button ticket-add-button"
+            onClick={handleAddTicketType}
+            disabled={saving}
+          >
+            <Plus size={15} aria-hidden="true" /> Add ticket type
+          </button>
+        </div>
+
+        <div className="ticket-types-list">
+          {ticketTypes.map((tier, index) => {
+            const minQuantity = tier._id ? Math.max(1, tier.sold || 0) : 1;
+            const canRemove = ticketTypes.length > 1 && !tier._id;
+
+            return (
+              <div className="ticket-type-box" key={tier._id || "new-" + index}>
+                <div className="ticket-type-top">
+                  <span className="eyebrow">
+                    {index === 0 ? "Default ticket" : "Ticket type #" + (index + 1)}
+                  </span>
+                  {canRemove && (
+                    <button
+                      type="button"
+                      className="button button--quiet ticket-remove-button"
+                      onClick={() => handleRemoveTicketType(index)}
+                      disabled={saving}
+                    >
+                      <Trash2 size={14} aria-hidden="true" /> Remove
+                    </button>
+                  )}
+                </div>
+
+                <div className="form-grid">
+                  <label className="form-field form-field--wide">
+                    <span className="mono">Ticket type name</span>
+                    <input
+                      type="text"
+                      value={tier.name}
+                      onChange={(e) => handleTicketChange(index, "name", e.target.value)}
+                      placeholder="e.g. General Admission, VIP, Early Bird"
+                      maxLength={80}
+                      required
+                    />
+                  </label>
+                  <label className="form-field">
+                    <span className="mono">Price (EGP)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={tier.price}
+                      onChange={(e) => handleTicketChange(index, "price", e.target.value)}
+                      placeholder="0"
+                      required
+                    />
+                  </label>
+                  <label className="form-field">
+                    <span className="mono">Quantity</span>
+                    <input
+                      type="number"
+                      min={minQuantity}
+                      step="1"
+                      value={tier.quantity}
+                      onChange={(e) => handleTicketChange(index, "quantity", e.target.value)}
+                      placeholder="100"
+                      required
+                    />
+                  </label>
+                </div>
+
+                {tier.sold > 0 && (
+                  <p className="form-help">
+                    {tier.sold} already sold (quantity cannot go below {tier.sold}).
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {error && <p className="inline-feedback" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="button" onClick={onClose} disabled={saving}>Cancel</button>

@@ -407,6 +407,16 @@ input::placeholder { color: var(--muted); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
 .form-field--wide { grid-column: 1 / -1; }
 .form-help { margin-top: .65rem; color: var(--muted); font-size: .78rem; }
+.ticket-types-section { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--line); }
+.ticket-types-header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .7rem; font-size: .86rem; font-weight: 600; }
+.ticket-add-button { min-height: 36px; padding: .35rem .7rem; font-size: .8rem; }
+.ticket-types-list { display: grid; gap: .75rem; }
+.ticket-type-box { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--page); }
+.ticket-type-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.ticket-remove-button { min-height: 30px; padding: .2rem .5rem; font-size: .76rem; }
+.event-tiers { display: grid; gap: .3rem; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 8px; background: var(--page); font-size: .78rem; }
+.event-tiers li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.event-tiers li span:last-child { color: var(--muted); font-family: var(--font-mono); font-size: .72rem; }
 
 /* Layout changes for narrower screens */
 @media (max-width: 1000px) {

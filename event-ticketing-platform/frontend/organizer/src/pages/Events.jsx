@@ -110,6 +110,7 @@ export default function Events({ events, loading, error, onRetry, onCreate, onEd
 function EventCard({ event, onEdit, onCancel }) {
   const { sold, capacity, gross } = getEventTotals(event);
   const isActive = event.status === "active";
+  const tiers = event.ticketTypes || [];
 
   return (
     <article className="panel event-card">
@@ -129,6 +130,16 @@ function EventCard({ event, onEdit, onCancel }) {
         </span>
         <span><MapPin size={15} aria-hidden="true" />{event.venue}</span>
       </div>
+      {tiers.length > 0 && (
+        <ul className="event-tiers">
+          {tiers.map((tier, index) => (
+            <li key={tier._id || tier.name + "-" + index}>
+              <span>{tier.name}</span>
+              <span>{formatNumber(tier.price)} EGP · {tier.sold || 0}/{tier.quantity}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <CapacityBar sold={sold} capacity={capacity} />
       <div className="event-card-bottom">
         <div className="event-revenue">

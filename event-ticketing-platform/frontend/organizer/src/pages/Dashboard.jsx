@@ -4,23 +4,49 @@ import { formatActivityTime, formatDay, formatEventDate, formatNumber } from "..
 import { getEventTotals } from "../services/eventService";
 
 export default function Dashboard({ user, workspace, dashboard, loading, error, onRetry }) {
-  const calculatedStats = dashboardStats(workspace.events);
+  let eventsRevenue = 0;
+  let eventsSold = 0;
+  let activeEvents = 0;
 
-  let revenue = calculatedStats.revenue;
-  let sold = calculatedStats.sold;
-  let active = calculatedStats.active;
-  let rate = calculatedStats.rate;
+  for (let i = 0; i < workspace.events.length; i++) {
+    const event = workspace.events[i];
+    const totals = getEventTotals(event);
+
+    if (event.status !== "cancelled") {
+      eventsRevenue += totals.gross;
+      eventsSold += totals.sold;
+    }
+
+    if (isActiveEvent(event)) {
+      activeEvents++;
+    }
+  }
+
+  let revenue = eventsRevenue;
+  let sold = eventsSold;
+  const active = activeEvents;
+  let rate = "—";
 
   if (dashboard && dashboard.summary) {
-    revenue = dashboard.summary.bookings.confirmedBookingValue;
-    sold = dashboard.summary.inventory.totalSold;
-    active = dashboard.summary.events.active;
+    const confirmedBookingsRevenue = dashboard.summary.bookings
+      ? dashboard.summary.bookings.confirmedBookingValue || 0
+      : 0;
+    if (confirmedBookingsRevenue > revenue) {
+      revenue = confirmedBookingsRevenue;
+    }
 
-    const validAndUsed = dashboard.summary.tickets.valid + dashboard.summary.tickets.used;
-    if (validAndUsed > 0) {
-      rate = Math.round(dashboard.summary.tickets.checkInRate) + "%";
-    } else {
-      rate = "—";
+    const validTickets = dashboard.summary.tickets ? dashboard.summary.tickets.valid || 0 : 0;
+    const usedTickets = dashboard.summary.tickets ? dashboard.summary.tickets.used || 0 : 0;
+    const totalActiveTickets = validTickets + usedTickets;
+
+    if (totalActiveTickets > sold) {
+      sold = totalActiveTickets;
+    }
+
+    if (totalActiveTickets > 0) {
+      rate = Math.round((usedTickets / totalActiveTickets) * 100) + "%";
+    } else if (sold > 0) {
+      rate = "0%";
     }
   }
 
@@ -126,14 +152,23 @@ function RecentActivity({ activity, events }) {
 }
 
 function RevenueOverview({ events, revenue }) {
-  const eventsWithRevenue = events.map((event) => ({
-    id: event.id,
-    title: event.title,
-    date: event.date,
-    gross: getEventTotals(event).gross,
-  }));
+  const eventsWithRevenue = [];
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
+    if (event.status === "cancelled") continue;
+
+    const gross = getEventTotals(event).gross;
+    if (gross > 0) {
+      eventsWithRevenue.push({
+        id: event.id,
+        title: event.title,
+        date: event.date,
+        gross: gross,
+      });
+    }
+  }
+
   const chartEvents = eventsWithRevenue
-    .filter((event) => event.gross > 0)
     .sort((first, second) => new Date(first.date) - new Date(second.date))
     .slice(-4);
   const highestRevenue = Math.max(0, ...chartEvents.map((event) => event.gross));
@@ -237,8 +272,11 @@ export function dashboardStats(events) {
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     const totals = getEventTotals(event);
-    revenue += totals.gross;
-    sold += totals.sold;
+
+    if (event.status !== "cancelled") {
+      revenue += totals.gross;
+      sold += totals.sold;
+    }
 
     if (isActiveEvent(event)) active++;
 
