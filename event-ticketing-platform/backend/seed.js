@@ -116,14 +116,63 @@ const seedDatabase = async () => {
         });
     }
 
+    // 5. Create (or reuse) 1 sample PAST event + confirmed booking (for testing reviews)
+    let pastEvent = await Event.findOne({
+        title: "Cairo JS Meetup 2026",
+        organizer: organizer._id,
+    });
+
+    if (!pastEvent) {
+        pastEvent = await Event.create({
+            title: "Cairo JS Meetup 2026",
+            description: "Past JavaScript community meetup for testing event reviews.",
+            category: "Tech",
+            date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000), // 7 days ago
+            venue: "Downtown Tech Hub",
+            imageUrl: "https://images.unsplash.com/photo-1515187029135-18ee286d815b",
+            organizer: organizer._id,
+            status: "completed",
+            ticketTypes: [
+                { name: "Standard", price: 100, quantity: 50, sold: 1 },
+            ],
+        });
+    }
+
+    const pastStandardType = pastEvent.ticketTypes.find(
+        (t) => t.name === "Standard"
+    );
+
+    let pastBooking = await Booking.findOne({
+        user: attendee._id,
+        event: pastEvent._id,
+    });
+
+    if (!pastBooking) {
+        pastBooking = await Booking.create({
+            user: attendee._id,
+            event: pastEvent._id,
+            items: [
+                {
+                    ticketTypeId: pastStandardType._id,
+                    ticketType: pastStandardType.name,
+                    quantity: 1,
+                    price: pastStandardType.price,
+                },
+            ],
+            totalPrice: pastStandardType.price,
+            status: "confirmed",
+        });
+    }
+
     console.log("\nSeed complete! Ready-to-use demo data:");
     console.log("--------------------------------------");
-    console.log(`Organizer : organizer@example.com / ${DEMO_PASSWORD} (id: ${organizer._id})`);
-    console.log(`Attendee  : attendee@example.com  / ${DEMO_PASSWORD} (id: ${attendee._id})`);
-    console.log(`Event ID  : ${event._id}`);
-    console.log(`Booking ID: ${booking._id}`);
-    console.log(`Ticket ID : ${ticket._id}`);
-    console.log(`QR Code   : ${ticket.qrCode}`);
+    console.log(`Organizer     : organizer@example.com / ${DEMO_PASSWORD} (id: ${organizer._id})`);
+    console.log(`Attendee      : attendee@example.com  / ${DEMO_PASSWORD} (id: ${attendee._id})`);
+    console.log(`Upcoming Event: ${event._id} (Tech Summit 2026 - future)`);
+    console.log(`Past Event    : ${pastEvent._id} (Cairo JS Meetup 2026 - ready for reviews)`);
+    console.log(`Booking ID    : ${booking._id}`);
+    console.log(`Ticket ID     : ${ticket._id}`);
+    console.log(`QR Code       : ${ticket.qrCode}`);
     console.log("--------------------------------------\n");
 };
 
