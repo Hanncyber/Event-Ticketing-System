@@ -19,6 +19,7 @@ const flagRoutes = require("./shared/routes/flagRoutes");
 const organizerEventRoutes = require("./organizer/routes/eventRoutes");
 const organizerAttendeeRoutes = require("./organizer/routes/attendeeRoutes");
 const organizerDashboardRoutes = require("./organizer/routes/organizerRoutes");
+const organizerTicketRoutes = require("./organizer/routes/ticketRoutes");
 
 // Attendee routes
 const attendeeEventRoutes = require("./attendee/routes/eventRoutes");
@@ -130,6 +131,7 @@ app.use("/api/flags", flagRoutes);
 app.use("/api/organizer/events", organizerEventRoutes);
 app.use("/api/organizer", organizerAttendeeRoutes);
 app.use("/api/organizer", organizerDashboardRoutes);
+app.use("/api/organizer", organizerTicketRoutes);
 
 // Attendee routes
 app.use("/api/events", attendeeEventRoutes);
