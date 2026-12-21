@@ -44,13 +44,34 @@ const flagSchema = new mongoose.Schema({
         type: String,
         required: true,
         trim: true
+    },
+
+    isRead: {
+        type: Boolean,
+        default: false
+    },
+
+    readAt: {
+        type: Date,
+        default: null
+    },
+
+    actionTaken: {
+        type: String,
+        enum: ["none", "removed_from_event"],
+        default: "none"
+    },
+
+    actionTakenAt: {
+        type: Date,
+        default: null
     }
 
 }, { timestamps: true });
 
 // One flag per reporter per target user per event
 flagSchema.index({ flaggedBy: 1, flaggedUser: 1, event: 1 }, { unique: true });
-flagSchema.index({ flaggedUser: 1 });
+flagSchema.index({ flaggedUser: 1, isRead: 1 });
 flagSchema.index({ event: 1 });
 
 module.exports = mongoose.model("Flag", flagSchema);

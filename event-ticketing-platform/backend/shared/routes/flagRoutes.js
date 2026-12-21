@@ -3,7 +3,11 @@ const router = express.Router();
 
 const flagController = require("../controllers/flagController");
 const requireAuth = require("../middleware/authMiddleware");
-const { validateQueryObjectId } = require("../middleware/validateObjectId");
+const roleMiddleware = require("../middleware/roleMiddleware");
+const {
+    validateObjectId,
+    validateQueryObjectId,
+} = require("../middleware/validateObjectId");
 const { validateCreateFlag } = require("../validators/flagValidator");
 
 /**
@@ -157,6 +161,125 @@ router.get(
     requireAuth,
     validateQueryObjectId("eventId"),
     flagController.getMyFlags
+);
+
+/**
+ * @swagger
+ * /flags/against-me:
+ *   get:
+ *     summary: View flag notifications received by the logged-in user (attendee or organizer)
+ *     tags: [Flags]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: unreadOnly
+ *         schema:
+ *           type: boolean
+ *         description: Set to true to return only unread flag notifications
+ *     responses:
+ *       200:
+ *         description: Received flag notifications retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     unreadCount:
+ *                       type: integer
+ *                       example: 1
+ *                     flags:
+ *                       type: array
+ *                       items:
+ *                         $ref: '#/components/schemas/Flag'
+ *       401:
+ *         description: Authentication required
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+router.get(
+    "/against-me",
+    requireAuth,
+    flagController.getFlagsAgainstMe
+);
+
+/**
+ * @swagger
+ * /flags/{flagId}/read:
+ *   patch:
+ *     summary: Mark a received flag notification as read
+ *     tags: [Flags]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: flagId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Flag ID
+ *     responses:
+ *       200:
+ *         description: Flag notification marked as read
+ *       400:
+ *         description: Invalid flagId
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Only the flagged user can mark this notification as read
+ *       404:
+ *         description: Flag not found
+ */
+router.patch(
+    "/:flagId/read",
+    requireAuth,
+    validateObjectId("flagId"),
+    flagController.markFlagAsRead
+);
+
+/**
+ * @swagger
+ * /flags/{flagId}/remove-attendee:
+ *   post:
+ *     summary: Remove a flagged attendee from an organizer-owned event (cancels bookings/tickets and frees seats)
+ *     tags: [Flags]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: flagId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Flag ID targeting an attendee of the organizer's event
+ *     responses:
+ *       200:
+ *         description: Flagged attendee removed from event
+ *       400:
+ *         description: Invalid flagId or flagged user is not an attendee
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Organizer does not own this event
+ *       404:
+ *         description: Flag not found
+ *       409:
+ *         description: Attendee has already been removed for this flag
+ */
+router.post(
+    "/:flagId/remove-attendee",
+    requireAuth,
+    roleMiddleware("organizer"),
+    validateObjectId("flagId"),
+    flagController.removeFlaggedAttendee
 );
 
 module.exports = router;
