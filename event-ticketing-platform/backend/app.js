@@ -65,7 +65,7 @@ const allowedOrigins = (
     "http://localhost:5173,http://localhost:5174"
 )
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean);
 
 app.use(
