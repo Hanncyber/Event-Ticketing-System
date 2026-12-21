@@ -804,3 +804,92 @@ describe("Organizer dashboard and event analytics calculations", () => {
         assert.ok(swaggerSpec.paths["/organizer/events/{eventId}/analytics"]?.get);
     });
 });
+
+// =====================================================================
+// 5. EXPIRED EVENTS & EXPIRED TICKET CHECK-IN RULES
+// =====================================================================
+
+describe("Expired events and expired ticket check-in rules", () => {
+    it("rejects organizer ticket check-in with 409 TICKET_EXPIRED when event date has passed", async () => {
+        mockUserAuthLookup();
+
+        const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        mock.method(Event, "findOne", () =>
+            Promise.resolve({
+                _id: EVENT_A1_ID,
+                organizer: ORG_A_ID,
+                status: "active",
+                date: pastDate,
+            })
+        );
+
+        const { status, json } = await apiRequest("/api/organizer/tickets/check-in", {
+            method: "POST",
+            body: {
+                eventId: String(EVENT_A1_ID),
+                qrCode: "TKT-A9F3C1E2B4D87610",
+            },
+        });
+
+        assert.equal(status, 409);
+        assert.equal(json.code, "TICKET_EXPIRED");
+    });
+
+    it("marks past active events as completed in organizer list and excludes them from status=active", async () => {
+        mockUserAuthLookup();
+
+        const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+
+        let capturedActiveFilter;
+        mock.method(Event, "find", (filter) => {
+            if (filter.status === "active") {
+                capturedActiveFilter = filter;
+                return Promise.resolve([
+                    { _id: EVENT_A1_ID, title: "Upcoming", status: "active", date: futureDate },
+                ]);
+            }
+            return Promise.resolve([
+                { _id: EVENT_A1_ID, title: "Upcoming", status: "active", date: futureDate },
+                { _id: EVENT_A2_ID, title: "Passed", status: "active", date: pastDate },
+            ]);
+        });
+
+        const allRes = await apiRequest("/api/organizer/events");
+        assert.equal(allRes.status, 200);
+        assert.equal(allRes.json.data.events[0].status, "active");
+        assert.equal(allRes.json.data.events[1].status, "completed");
+
+        const activeRes = await apiRequest("/api/organizer/events?status=active");
+        assert.equal(activeRes.status, 200);
+        assert.ok(capturedActiveFilter.date.$gte instanceof Date);
+        assert.equal(activeRes.json.data.events.length, 1);
+    });
+
+    it("counts past active events as completed on organizer dashboard instead of active", async () => {
+        mockUserAuthLookup();
+
+        const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const futureDate = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+
+        mock.method(Event, "find", () =>
+            makeQueryChain([
+                { _id: EVENT_A1_ID, title: "Upcoming", status: "active", date: futureDate, ticketTypes: [] },
+                { _id: EVENT_A2_ID, title: "Passed", status: "active", date: pastDate, ticketTypes: [] },
+            ])
+        );
+        mock.method(Booking, "find", () => makeQueryChain([]));
+        mock.method(Ticket, "find", () => makeQueryChain([]));
+        mock.method(Review, "find", () => makeQueryChain([]));
+        mock.method(Flag, "countDocuments", () => Promise.resolve(0));
+
+        const { status, json } = await apiRequest("/api/organizer/dashboard");
+        assert.equal(status, 200);
+        assert.deepEqual(json.data.summary.events, {
+            total: 2,
+            active: 1,
+            cancelled: 0,
+            completed: 1,
+        });
+    });
+});

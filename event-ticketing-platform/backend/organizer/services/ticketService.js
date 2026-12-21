@@ -25,12 +25,20 @@ const validateTicket = async ({ qrCode, eventId, organizerId }) => {
         );
     }
 
-    // 3. Check whether the event is active
+    // 3. Check whether the event is active and has not already passed
     if (event.status !== "active") {
         throw new AppError(
             "This event is not active",
             409,
             "EVENT_NOT_ACTIVE"
+        );
+    }
+
+    if (new Date(event.date) < new Date()) {
+        throw new AppError(
+            "This event has already passed and its tickets are expired",
+            409,
+            "TICKET_EXPIRED"
         );
     }
 
