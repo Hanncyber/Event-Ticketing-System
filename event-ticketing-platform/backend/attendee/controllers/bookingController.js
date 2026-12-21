@@ -50,7 +50,7 @@ exports.getBookingById = asyncHandler(async (req, res) => {
 
 // PATCH /api/bookings/:bookingId/cancel
 exports.cancelBooking = asyncHandler(async (req, res) => {
-    const booking = await bookingService.cancelBooking(
+    const { booking, refund } = await bookingService.cancelBooking(
         req.params.bookingId,
         req.user._id
     );
@@ -59,6 +59,7 @@ exports.cancelBooking = asyncHandler(async (req, res) => {
         success: true,
         data: {
             booking,
+            ...(refund ? { refund } : {}),
         },
     });
 });

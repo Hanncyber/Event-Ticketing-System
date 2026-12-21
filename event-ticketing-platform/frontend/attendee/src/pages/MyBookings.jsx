@@ -133,7 +133,7 @@ export default function MyBookings() {
     setActionMessage("");
 
     try {
-      const { booking: cancelled } = await cancelBooking(bookingId);
+      const { booking: cancelled, refund } = await cancelBooking(bookingId);
 
       // Update list in place (or remove if viewing only "confirmed" bookings)
       setBookings((prev) => {
@@ -157,7 +157,11 @@ export default function MyBookings() {
       }
 
       setConfirmCancelId(null);
-      setActionMessage("Booking cancelled and tickets have been released.");
+      setActionMessage(
+        refund?.message
+          ? `Booking cancelled. ${refund.message}`
+          : "Booking cancelled and tickets have been released."
+      );
     } catch (err) {
       setActionError(
         getErrorMessage(err, "Could not cancel this booking.")
