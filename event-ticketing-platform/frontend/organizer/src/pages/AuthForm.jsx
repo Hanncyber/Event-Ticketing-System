@@ -3,6 +3,18 @@ import { ArrowRight } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { registerOrganizer, signIn } from "../services/authService";
 
+const EMAIL_LOCAL_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9._%+-]*[a-zA-Z0-9])?$/;
+const EMAIL_DOMAIN_REGEX = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
+function isValidEmail(value) {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 254 || trimmed.includes("..")) return false;
+  const parts = trimmed.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  return Boolean(local && local.length <= 64 && EMAIL_LOCAL_REGEX.test(local) && EMAIL_DOMAIN_REGEX.test(domain));
+}
+
 export default function AuthForm({ register = false, onSignIn, sessionMessage }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -27,6 +39,10 @@ export default function AuthForm({ register = false, onSignIn, sessionMessage })
     }
     if (!email || !password.trim()) {
       setError("Enter your email address and password.");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      setError("Please provide a valid email address (e.g. name@gmail.com).");
       return;
     }
     if (register && password.length < 8) {

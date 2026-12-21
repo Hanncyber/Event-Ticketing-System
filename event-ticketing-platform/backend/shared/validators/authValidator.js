@@ -1,3 +1,27 @@
+// Validate standard email format (e.g. name@gmail.com, name@university.edu.eg)
+// Rejects missing/1-letter/numeric TLDs, consecutive dots, and invalid domain labels
+const isValidEmail = (value) => {
+    if (typeof value !== "string") return false;
+
+    const email = value.trim();
+    if (!email || email.length > 254 || email.includes("..")) {
+        return false;
+    }
+
+    const parts = email.split("@");
+    if (parts.length !== 2) return false;
+
+    const [localPart, domain] = parts;
+    if (!localPart || localPart.length > 64 || !domain) {
+        return false;
+    }
+
+    const localRegex = /^[a-zA-Z0-9](?:[a-zA-Z0-9._%+-]*[a-zA-Z0-9])?$/;
+    const domainRegex = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
+    return localRegex.test(localPart) && domainRegex.test(domain);
+};
+
 const validateRegister = (req, res, next) => {
     const { name, email, password, role } = req.body || {};
 
@@ -17,20 +41,16 @@ const validateRegister = (req, res, next) => {
     }
 
     // Validate email
-    if (!email || typeof email !== "string") {
+    if (!email || typeof email !== "string" || email.trim().length === 0) {
         errors.push({
             field: "email",
             message: "Email is required"
         });
-    } else {
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!emailRegex.test(email.trim())) {
-            errors.push({
-                field: "email",
-                message: "Please provide a valid email address"
-            });
-        }
+    } else if (!isValidEmail(email)) {
+        errors.push({
+            field: "email",
+            message: "Please provide a valid email address (e.g. name@gmail.com)"
+        });
     }
 
     // Validate password
@@ -79,20 +99,16 @@ const validateLogin = (req, res, next) => {
     const errors = [];
 
     // Validate email
-    if (!email || typeof email !== "string") {
+    if (!email || typeof email !== "string" || email.trim().length === 0) {
         errors.push({
             field: "email",
             message: "Email is required"
         });
-    } else {
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!emailRegex.test(email.trim())) {
-            errors.push({
-                field: "email",
-                message: "Please provide a valid email address"
-            });
-        }
+    } else if (!isValidEmail(email)) {
+        errors.push({
+            field: "email",
+            message: "Please provide a valid email address (e.g. name@gmail.com)"
+        });
     }
 
     // Validate password
@@ -121,6 +137,7 @@ const validateLogin = (req, res, next) => {
 
 
 module.exports = {
+    isValidEmail,
     validateRegister,
     validateLogin
 };

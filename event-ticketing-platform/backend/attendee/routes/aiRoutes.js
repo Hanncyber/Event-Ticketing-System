@@ -36,6 +36,11 @@ const aiController = require("../controllers/aiController");
  *                 maxLength: 1200
  *                 example: "Find me music events in Cairo under 500 EGP"
  *
+ *               eventId:
+ *                 type: string
+ *                 description: Optional Event ObjectId (used to summarize attendee reviews for that specific event)
+ *                 example: "65f1a2b3c4d5e6f7a8b9c0d3"
+ *
  *               history:
  *                 type: array
  *                 description: Previous conversation messages

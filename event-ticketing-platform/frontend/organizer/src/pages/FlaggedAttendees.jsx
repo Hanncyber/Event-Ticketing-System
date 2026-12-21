@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Flag, Plus, X } from "lucide-react";
+import { ArrowLeft, Flag, Plus, UserX, X } from "lucide-react";
 import { formatActivityTime, formatEventDate } from "../data/formatters";
-import { flagAttendee, getEventAttendees, getOrganizerFlags } from "../services/bookingService";
+import {
+  flagAttendee,
+  getEventAttendees,
+  getOrganizerFlags,
+  removeFlaggedAttendee,
+} from "../services/bookingService";
 
 export const FLAG_TYPE_OPTIONS = [
   { value: "no_show", label: "No-show" },
@@ -33,6 +38,11 @@ export default function FlaggedAttendees({ events, onFlagCreated }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showFlagModal, setShowFlagModal] = useState(false);
+
+  const [confirmRemoveId, setConfirmRemoveId] = useState(null);
+  const [removingId, setRemovingId] = useState(null);
+  const [actionMessage, setActionMessage] = useState("");
+  const [actionError, setActionError] = useState("");
 
   async function loadFlags(nextEventId, nextType, nextPage) {
     setLoading(true);
@@ -70,6 +80,42 @@ export default function FlaggedAttendees({ events, onFlagCreated }) {
     await loadFlags(selectedEventId, selectedType, 1);
     if (onFlagCreated) {
       onFlagCreated();
+    }
+  }
+
+  async function handleRemoveAttendee(flagId) {
+    setRemovingId(flagId);
+    setActionError("");
+    setActionMessage("");
+
+    try {
+      const result = await removeFlaggedAttendee(flagId);
+
+      setFlags((prev) =>
+        prev.map((item) =>
+          item._id === flagId
+            ? {
+                ...item,
+                actionTaken: result.flag.actionTaken,
+                actionTakenAt: result.flag.actionTakenAt,
+              }
+            : item
+        )
+      );
+
+      setConfirmRemoveId(null);
+      setActionMessage(
+        `Attendee removed from event (${result.cancelledBookingsCount} booking(s) and ${result.cancelledTicketsCount} ticket(s) cancelled, seats restored).`
+      );
+
+      if (onFlagCreated) {
+        onFlagCreated();
+      }
+    } catch (err) {
+      setActionError(err.message || "Could not remove attendee from event.");
+      setConfirmRemoveId(null);
+    } finally {
+      setRemovingId(null);
     }
   }
 
@@ -139,6 +185,17 @@ export default function FlaggedAttendees({ events, onFlagCreated }) {
             </div>
           </div>
 
+          {actionMessage && (
+            <p className="results-count" role="status" style={{ fontWeight: 600 }}>
+              {actionMessage}
+            </p>
+          )}
+          {actionError && (
+            <p className="inline-feedback" role="alert" style={{ marginBottom: "0.75rem" }}>
+              {actionError}
+            </p>
+          )}
+
           {loading ? (
             <p className="empty-copy" role="status">Loading flagged attendees...</p>
           ) : error ? (
@@ -174,42 +231,91 @@ export default function FlaggedAttendees({ events, onFlagCreated }) {
                       <th>Type</th>
                       <th>Reason</th>
                       <th>Flagged At</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {flags.map((flag) => (
-                      <tr key={flag._id}>
-                        <td>
-                          <strong>{flag.flaggedUser ? flag.flaggedUser.name : "Unknown"}</strong>
-                          <span className="table-sub">
-                            {flag.flaggedUser ? flag.flaggedUser.email : ""}
-                          </span>
-                        </td>
-                        <td>
-                          {flag.event ? (
-                            <>
-                              <Link to={"/events/" + flag.event._id + "/analytics"}>
-                                <strong>{flag.event.title}</strong>
-                              </Link>
-                              {flag.event.date && (
-                                <span className="table-sub">{formatEventDate(flag.event.date, false)}</span>
-                              )}
-                            </>
-                          ) : (
-                            <strong>Event</strong>
-                          )}
-                        </td>
-                        <td>
-                          <span className="booking-badge flag-badge">
-                            <Flag size={12} aria-hidden="true" /> {formatFlagType(flag.type)}
-                          </span>
-                        </td>
-                        <td className="flag-reason-cell">{flag.reason}</td>
-                        <td className="mono-cell">
-                          {flag.createdAt ? formatActivityTime(flag.createdAt) : "—"}
-                        </td>
-                      </tr>
-                    ))}
+                    {flags.map((flag) => {
+                      const isAttendeeFlag = flag.flaggedUser?.role === "attendee";
+                      const isRemoved = flag.actionTaken === "removed_from_event";
+                      const isConfirming = confirmRemoveId === flag._id;
+                      const isRemoving = removingId === flag._id;
+
+                      return (
+                        <tr key={flag._id}>
+                          <td>
+                            <strong>{flag.flaggedUser ? flag.flaggedUser.name : "Unknown"}</strong>
+                            <span className="table-sub">
+                              {flag.flaggedUser ? flag.flaggedUser.email : ""}
+                            </span>
+                          </td>
+                          <td>
+                            {flag.event ? (
+                              <>
+                                <Link to={"/events/" + flag.event._id + "/analytics"}>
+                                  <strong>{flag.event.title}</strong>
+                                </Link>
+                                {flag.event.date && (
+                                  <span className="table-sub">{formatEventDate(flag.event.date, false)}</span>
+                                )}
+                              </>
+                            ) : (
+                              <strong>Event</strong>
+                            )}
+                          </td>
+                          <td>
+                            <span className="booking-badge flag-badge">
+                              <Flag size={12} aria-hidden="true" /> {formatFlagType(flag.type)}
+                            </span>
+                          </td>
+                          <td className="flag-reason-cell">{flag.reason}</td>
+                          <td className="mono-cell">
+                            {flag.createdAt ? formatActivityTime(flag.createdAt) : "—"}
+                          </td>
+                          <td>
+                            {!isAttendeeFlag ? (
+                              <span className="table-sub">—</span>
+                            ) : isRemoved ? (
+                              <span className="booking-badge flag-badge">Removed</span>
+                            ) : isConfirming ? (
+                              <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                                <button
+                                  type="button"
+                                  className="button button--primary"
+                                  disabled={isRemoving}
+                                  onClick={() => handleRemoveAttendee(flag._id)}
+                                  style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem" }}
+                                >
+                                  {isRemoving ? "Removing..." : "Confirm"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button"
+                                  disabled={isRemoving}
+                                  onClick={() => setConfirmRemoveId(null)}
+                                  style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem" }}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="button"
+                                onClick={() => {
+                                  setActionError("");
+                                  setActionMessage("");
+                                  setConfirmRemoveId(flag._id);
+                                }}
+                                style={{ padding: "0.35rem 0.7rem", fontSize: "0.8rem" }}
+                              >
+                                <UserX size={14} aria-hidden="true" /> Remove from Event
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

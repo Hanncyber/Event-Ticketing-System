@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { LogOut, Ticket } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import AskFomo from "../components/AskFomo";
+import NotificationBell from "../components/NotificationBell";
 
 export default function AttendeeLayout() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -46,6 +47,7 @@ export default function AttendeeLayout() {
           <div className="nav-actions">
             {isAuthenticated ? (
               <>
+                <NotificationBell />
                 <span className="user-pill">
                   <Ticket size={13} style={{ verticalAlign: "-2px", marginRight: "4px" }} />
                   {user.name}
