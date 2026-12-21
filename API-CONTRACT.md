@@ -30,12 +30,13 @@
 
 ## 2. Models Overview (Source of Truth: `shared/models/`)
 
-- **User (`users.js`):** `name`, `email` (unique, lowercase), `password` (`select: false`), `role` (`attendee` | `organizer`, default `attendee`), `timestamps`
+- **User (`users.js`):** `name`, `email` (lowercase), `password` (`select: false`), `role` (`attendee` | `organizer`, default `attendee`), compound unique index `{ email, role }`, `timestamps`
 - **Event (`events.js`):** `title`, `description`, `category`, `date`, `venue`, `imageUrl`, `organizer` (`User`), `status` (`active` | `cancelled` | `completed`), **`ticketTypes[]` embedded** (`_id`, `name` unique per event, `price >= 0`, `quantity >= 0`, `sold <= quantity`), indexes `{ status, category, date }`, `{ organizer }`, text `{ title, description, venue }`, `timestamps`
 - **Booking (`bookings.js`):** `user`, `event`, `items[]` (non-empty: `ticketTypeId`, `ticketType`, `quantity >= 1`, `price >= 0`), `totalPrice`, `status` (`pending` | `confirmed` | `cancelled`, default `confirmed`), indexes `{ user, createdAt }`, `{ event, status }`, `timestamps`
 - **Ticket (`tickets.js`):** `booking`, `event`, `user`, `ticketTypeId`, `ticketType`, `qrCode` (unique), `status` (`valid` | `used` | `cancelled`), `checkedInAt`, indexes `{ event, status }`, `{ user }`, `{ booking }`, `timestamps`
 - **Review (`reviews.js`):** `event`, `user`, `rating` (`1..5`), `comment` (max `1000`), unique index `{ event, user }`, `timestamps`
 - **Flag (`flags.js`):** `flaggedBy`, `flaggedUser` (cannot equal `flaggedBy`), `event`, `type` (`no_show` | `cancelled_without_notice` | `misrepresented_event` | `inappropriate_content` | `fraud` | `spam` | `other`), `reason`, unique index `{ flaggedBy, flaggedUser, event }`, indexes `{ flaggedUser }`, `{ event }`, `timestamps` *(no moderation status fields)*
+- **Payment (`payments.js`):** `booking` (unique), `user`, `event`, `provider` (`paymob`), `status` (`pending` | `paid` | `failed` | `expired` | `paid_late`), `amountCents`, `currency` (`EGP`), `specialReference` (unique), `paymobIntentionId`, `paymobOrderId`, `paymobTransactionId`, `expiresAt`, `paidAt`, `failureReason`, `needsManualRefund`, `timestamps`
 
 ---
 
@@ -66,13 +67,17 @@
 | Analytics | `GET /api/organizer/events/:eventId/analytics` | Organizer (owner) | Implemented |
 | Tickets | `GET /api/tickets/me` | Attendee | Implemented |
 | Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Implemented |
-| Tickets | `POST /api/organizer/tickets/check-in` | Organizer (owner) | Planned |
+| Tickets | `POST /api/organizer/tickets/check-in` | Organizer (owner) | Implemented |
 | Reviews | `POST /api/events/:eventId/reviews` | Attendee | Implemented |
 | Reviews | `GET /api/events/:eventId/reviews` | Public | Implemented |
 | Flags | `POST /api/flags` | Authenticated | Implemented |
 | Flags | `GET /api/flags/me` | Authenticated | Implemented |
 | Flags | `POST /api/organizer/flags` | Organizer (owner) | Implemented |
 | Flags | `GET /api/organizer/flags` | Organizer | Implemented |
+| AI | `POST /api/ai/ask` | Public | Implemented |
+| Payments | `POST /api/payments/paymob/intention` | Attendee | Implemented |
+| Payments | `POST /api/payments/paymob/webhook` | Public (HMAC) | Implemented |
+| Payments | `GET /api/payments/:bookingId/status` | Attendee (owner) | Implemented |
 
 ---
 
@@ -109,9 +114,9 @@
 *Ticket types live inside `Event.ticketTypes` — no separate `TicketType` model.*
 
 ### `GET http://localhost:5050/api/events`
-- **Purpose / Access:** Browse active public events (`Public`). Query: `category`, `search`, `page`, `limit`.
-- **200 Response:** `{ "success": true, "data": { "events": [{ "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "status": "active", "organizer": { "_id": "...", "name": "Org" }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10 }] }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
-- **Errors:** `400 VALIDATION_ERROR`. **Models:** `Event`, `User`. **Rules:** Returns `status: "active"` events only.
+- **Purpose / Access:** Browse public events (`Public`). Query: `status` (`active` | `completed`, default `active`), `category`, `search`, `date`, `dateFrom`, `dateTo`, `page`, `limit`.
+- **200 Response:** `{ "success": true, "data": { "events": [{ "_id": "...", "title": "Tech Summit", "category": "Tech", "date": "2026-12-20T18:00:00.000Z", "venue": "Cairo Hall", "status": "active", "organizer": { "_id": "...", "name": "Org" }, "ticketTypes": [{ "_id": "...", "name": "VIP", "price": 500, "quantity": 50, "sold": 10, "remaining": 40 }] }], "pagination": { "page": 1, "limit": 12, "total": 1, "totalPages": 1 } } }`
+- **Errors:** `400 VALIDATION_ERROR`. **Models:** `Event`, `User`. **Rules:** Defaults to upcoming `active` events; `status=completed` returns past/completed events.
 
 ### `GET http://localhost:5050/api/events/:eventId`
 - **Purpose / Access:** Get one event with embedded ticket types (`Public`). Path: `eventId`.
@@ -205,7 +210,7 @@
 
 ---
 
-## 7. Tickets & Check-In `[Planned]`
+## 7. Tickets & Check-In `[Implemented]`
 
 ### `GET http://localhost:5050/api/tickets/me`
 - **Purpose / Access:** View my tickets & QR codes (`Attendee`). Query: `eventId`, `bookingId`, `status`.
@@ -221,12 +226,12 @@
 - **Purpose / Access:** Validate QR code and check in attendee (`Organizer`, event owner).
 - **Body:** `{ "qrCode": "TKT-...", "eventId": "..." }`
 - **200 Response:** `{ "success": true, "data": { "message": "Ticket checked in", "ticket": { "_id": "...", "ticketType": "VIP", "qrCode": "TKT-...", "status": "used" } } }`
-- **Errors:** `400 VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 TICKET_ALREADY_USED | TICKET_CANCELLED | EVENT_NOT_ACTIVE`. **Models:** `Ticket`, `Event`.
-- **Rules:** Atomic `findOneAndUpdate({ qrCode, status: "valid" }, { status: "used" })` prevents duplicate check-ins.
+- **Errors:** `400 VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 TICKET_ALREADY_USED | TICKET_CANCELLED | TICKET_EXPIRED | TICKET_EVENT_MISMATCH | EVENT_NOT_ACTIVE`. **Models:** `Ticket`, `Event`.
+- **Rules:** Rejects check-in if event date has passed (`TICKET_EXPIRED`); atomic `findOneAndUpdate({ _id, event, status: "valid" }, { status: "used", checkedInAt })` prevents duplicate check-ins.
 
 ---
 
-## 8. Reviews `[Planned]`
+## 8. Reviews `[Implemented]`
 
 ### `POST http://localhost:5050/api/events/:eventId/reviews`
 - **Purpose / Access:** Submit an event review (`Attendee`). Path: `eventId`.
@@ -285,10 +290,34 @@
 
 ---
 
-## 11. Implementation Checklist & Order
+## 11. AI Assistant & Review Summarization `[Implemented]`
 
-1. **Implemented & working:** `app.js`, `server.js`, `database.js`, `swagger.js`, `AppError.js`, `asyncHandler.js`, `errorMiddleware.js`, `authMiddleware.js`, `GET /api/health`, `GET /api-docs`, `POST /api/auth/register` (supports `attendee` & `organizer`), `POST /api/auth/login`, `GET /api/auth/me`, all 6 Mongoose models.
-2. **Organizer event creation, list, detail, update, and cancellation are implemented.** List, detail, update, and cancellation queries are scoped to the signed-in organizer.
-3. **Organizer bookings, attendee roster, flagging, dashboard, and event analytics are implemented** (`GET /api/organizer/bookings`, `GET /api/organizer/bookings/:bookingId`, `GET /api/organizer/events/:eventId/bookings`, `GET /api/organizer/events/:eventId/attendees`, `POST /api/organizer/flags`, `GET /api/organizer/flags`, `GET /api/organizer/dashboard`, `GET /api/organizer/events/:eventId/analytics`).
-4. **Still needs implementation:** Public events (`attendee/routes/eventRoutes.js`) -> Bookings & Ticket generation -> QR Check-in -> Reviews & Attendee Flags -> Frontend integration.
-5. **Needs team approval:** Review eligibility (any attendee vs confirmed booking only) and whether comments should stay inside `Review` or be a separate model.
+### `POST http://localhost:5050/api/ai/ask`
+- **Purpose / Access:** Ask FOMO AI to discover upcoming events or summarize attendee review comments for a specific event (`Public`).
+- **Body:** `{ "message": "Summarize the reviews for this event", "eventId": "...", "history": [{ "role": "user", "content": "..." }] }` (`eventId` and `history` optional).
+- **200 Response:** `{ "success": true, "data": { "reply": "...", "events": [ ... ] } }`
+- **Errors:** `400`, `502`, `503`, `504`. **Models:** `Event`, `Review`.
+
+---
+
+## 12. Payments (Paymob Test Mode) `[Implemented]`
+
+### `POST http://localhost:5050/api/payments/paymob/intention`
+- **Purpose / Access:** Reserve capacity with a pending booking and create a Paymob checkout intention (`Attendee`).
+- **Body:** `{ "eventId": "...", "phoneNumber": "+201001234567", "items": [{ "ticketType": "VIP", "quantity": 1 }] }`
+- **201 Response:** `{ "success": true, "data": { "bookingId": "...", "paymentId": "...", "checkoutUrl": "...", "expiresAt": "..." } }`
+- **Errors:** `400`, `401`, `403`, `404`, `409`, `502`. **Models:** `Payment`, `Booking`, `Event`.
+
+### `POST http://localhost:5050/api/payments/paymob/webhook`
+- **Purpose / Access:** Server-to-server Paymob callback (`Public`, HMAC-verified). Confirms paid booking & issues QR tickets, or releases capacity on failure.
+
+### `GET http://localhost:5050/api/payments/:bookingId/status`
+- **Purpose / Access:** Check payment status for the authenticated attendee's booking (`Attendee`, owner). Path: `bookingId`.
+- **200 Response:** `{ "success": true, "data": { "payment": { ... }, "booking": { ... }, "tickets": [ ... ] } }`
+- **Errors:** `400 INVALID_ID`, `401`, `403`, `404`. **Models:** `Payment`, `Booking`, `Ticket`.
+
+---
+
+## 13. Implementation Status
+
+1. **Implemented & verified on `main`:** Auth (dual-role per email + strict email format validation), all 7 Mongoose models, Public Events discovery (`active`/`completed`, search, category, date range), Organizer Events CRUD & transactional cancel, Attendee Bookings (atomic capacity check + cancel), Attendee Ticket wallet & Organizer QR check-in (with expired ticket guard), Reviews (booked attendees after event date), Flags (attendee & organizer), Organizer Dashboard & Analytics, AI Assistant + Event Review Summarization, Paymob checkout integration, and both Attendee & Organizer React frontends.

@@ -4,6 +4,18 @@ import { LogIn } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { getErrorMessage, getFieldErrors } from "../services/api";
 
+const EMAIL_LOCAL_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9._%+-]*[a-zA-Z0-9])?$/;
+const EMAIL_DOMAIN_REGEX = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
+const isValidEmail = (value) => {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 254 || trimmed.includes("..")) return false;
+  const parts = trimmed.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  return Boolean(local && local.length <= 64 && EMAIL_LOCAL_REGEX.test(local) && EMAIL_DOMAIN_REGEX.test(domain));
+};
+
 export default function Login() {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
@@ -28,10 +40,26 @@ export default function Login() {
     e.preventDefault();
     setError("");
     setFieldErrors({});
+
+    const trimmedEmail = email.trim();
+    const clientErrors = {};
+    if (!trimmedEmail) {
+      clientErrors.email = "Email is required";
+    } else if (!isValidEmail(trimmedEmail)) {
+      clientErrors.email = "Please provide a valid email address (e.g. name@gmail.com)";
+    }
+    if (!password) {
+      clientErrors.password = "Password is required";
+    }
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors);
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      await login({ email: email.trim(), password });
+      await login({ email: trimmedEmail, password });
       navigate(redirectTo, { replace: true, state: from?.state });
     } catch (err) {
       const fields = getFieldErrors(err);
