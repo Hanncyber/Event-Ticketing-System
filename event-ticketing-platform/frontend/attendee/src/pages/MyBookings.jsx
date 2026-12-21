@@ -17,6 +17,7 @@ import { getErrorMessage } from "../services/api";
 
 const FILTER_OPTIONS = [
   { value: "", label: "All" },
+  { value: "pending", label: "Pending payment" },
   { value: "confirmed", label: "Confirmed" },
   { value: "cancelled", label: "Cancelled" },
 ];
@@ -351,7 +352,16 @@ export default function MyBookings() {
                     )}
                   </button>
 
-                  {booking.status !== "cancelled" && (
+                  {booking.status === "pending" ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.6rem" }}>
+                      <span className="text-muted" style={{ fontSize: "0.85rem" }}>
+                        Payment pending — tickets are not issued until Paymob confirms payment.
+                      </span>
+                      <Link to={`/payment/result?bookingId=${booking._id}`} className="btn btn-secondary">
+                        Check payment status
+                      </Link>
+                    </div>
+                  ) : booking.status !== "cancelled" ? (
                     <div>
                       {isConfirmingCancel ? (
                         <div
@@ -397,7 +407,7 @@ export default function MyBookings() {
                         </button>
                       )}
                     </div>
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Expandable Booking Details + Tickets (GET /api/bookings/:bookingId) */}

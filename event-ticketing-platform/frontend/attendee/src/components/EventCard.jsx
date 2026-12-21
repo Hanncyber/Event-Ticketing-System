@@ -32,11 +32,16 @@ const getTicketSummary = (ticketTypes = []) => {
   let totalRemaining = 0;
 
   for (const tier of ticketTypes) {
-    if (tier.price < minPrice) minPrice = tier.price;
     const remaining =
       typeof tier.remaining === "number"
         ? tier.remaining
         : tier.quantity - tier.sold;
+
+    // Only advertise prices for ticket tiers that still have inventory.
+    if (remaining > 0 && tier.price < minPrice) {
+      minPrice = tier.price;
+    }
+
     totalRemaining += Math.max(0, remaining);
   }
 

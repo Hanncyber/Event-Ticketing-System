@@ -35,15 +35,19 @@ const parseDateParam = (value, fieldName) => {
     return parsed;
 };
 
-// Add "remaining" (quantity - sold) to each embedded ticket type
-const addRemainingTickets = (event) => {
+// Add "remaining" (quantity - sold) and mark expired active events as "completed"
+const formatPublicEvent = (event) => {
     const ticketTypes = (event.ticketTypes || []).map((ticketType) => ({
         ...ticketType,
         remaining: ticketType.quantity - ticketType.sold,
     }));
 
+    const isPastActiveEvent =
+        event.status === "active" && new Date(event.date) < new Date();
+
     return {
         ...event,
+        status: isPastActiveEvent ? "completed" : event.status,
         ticketTypes,
     };
 };
@@ -54,7 +58,7 @@ const ALLOWED_PUBLIC_STATUSES = ["active", "completed"];
 exports.getPublicEvents = async (query = {}) => {
     const { page, limit, skip } = parsePagination(query);
 
-    // Public discovery shows "active" events by default, or "completed" for past events & reviews
+    // Public discovery shows "active" (upcoming) by default, or "completed" (past)
     const requestedStatus = getTrimmedString(query.status).toLowerCase() || "active";
 
     if (!ALLOWED_PUBLIC_STATUSES.includes(requestedStatus)) {
@@ -65,23 +69,44 @@ exports.getPublicEvents = async (query = {}) => {
         );
     }
 
-    const filter = { status: requestedStatus };
+    const now = new Date();
+    const conditions = [];
+
+    if (requestedStatus === "completed") {
+        // Past events: marked completed OR active whose date already passed
+        conditions.push({
+            $or: [
+                { status: "completed" },
+                { status: "active", date: { $lt: now } },
+            ],
+        });
+    } else {
+        // Upcoming events: active AND date has not passed yet
+        conditions.push({
+            status: "active",
+            date: { $gte: now },
+        });
+    }
 
     // Filter by category (case-insensitive exact match)
     const category = getTrimmedString(query.category);
     if (category) {
-        filter.category = new RegExp(`^${escapeRegex(category)}$`, "i");
+        conditions.push({
+            category: new RegExp(`^${escapeRegex(category)}$`, "i"),
+        });
     }
 
     // Search in title, description, or venue (case-insensitive partial match)
     const search = getTrimmedString(query.search);
     if (search) {
         const searchRegex = new RegExp(escapeRegex(search), "i");
-        filter.$or = [
-            { title: searchRegex },
-            { description: searchRegex },
-            { venue: searchRegex },
-        ];
+        conditions.push({
+            $or: [
+                { title: searchRegex },
+                { description: searchRegex },
+                { venue: searchRegex },
+            ],
+        });
     }
 
     // Filter by single day (?date=YYYY-MM-DD) OR date range (?dateFrom=...&dateTo=...)
@@ -123,8 +148,10 @@ exports.getPublicEvents = async (query = {}) => {
     }
 
     if (Object.keys(dateFilter).length > 0) {
-        filter.date = dateFilter;
+        conditions.push({ date: dateFilter });
     }
+
+    const filter = conditions.length === 1 ? conditions[0] : { $and: conditions };
 
     // Upcoming events: soonest first; Past events: most recent first
     const sortOrder = requestedStatus === "completed" ? { date: -1 } : { date: 1 };
@@ -141,7 +168,7 @@ exports.getPublicEvents = async (query = {}) => {
     ]);
 
     return {
-        events: events.map(addRemainingTickets),
+        events: events.map(formatPublicEvent),
         pagination: buildPaginationMeta(page, limit, total),
     };
 };
@@ -156,5 +183,5 @@ exports.getEventById = async (eventId) => {
         throw new AppError("Event not found", 404, "NOT_FOUND");
     }
 
-    return addRemainingTickets(event);
+    return formatPublicEvent(event);
 };

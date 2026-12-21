@@ -8,6 +8,7 @@ import BrowseEvents from "./pages/BrowseEvents";
 import EventDetails from "./pages/EventDetails";
 import TicketSelection from "./pages/TicketSelection";
 import Checkout from "./pages/Checkout";
+import PaymentResult from "./pages/PaymentResult";
 import MyBookings from "./pages/MyBookings";
 import MyTickets from "./pages/MyTickets";
 import Login from "./pages/Login";
@@ -33,6 +34,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Checkout />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/payment/result"
+              element={
+                <ProtectedRoute>
+                  <PaymentResult />
                 </ProtectedRoute>
               }
             />

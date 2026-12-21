@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { LogOut, Ticket } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import AskFomo from "../components/AskFomo";
 
 export default function AttendeeLayout() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -89,6 +90,9 @@ export default function AttendeeLayout() {
           <span>DISCOVER · BOOK · CHECK IN WITH QR</span>
         </div>
       </footer>
+
+      {/* Floating AI event discovery assistant */}
+      <AskFomo />
     </div>
   );
 }

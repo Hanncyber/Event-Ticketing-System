@@ -40,3 +40,25 @@ export const cancelBooking = async (bookingId) => {
   const response = await api.patch(`/bookings/${bookingId}/cancel`);
   return response.data.data; // { booking }
 };
+
+// Create a pending booking and Paymob hosted-checkout intention for paid tickets.
+export const createPaymobPayment = async ({ eventId, items, phoneNumber }) => {
+  const cleanItems = items.map(({ ticketType, quantity }) => ({
+    ticketType,
+    quantity,
+  }));
+
+  const response = await api.post("/payments/paymob/intention", {
+    eventId,
+    items: cleanItems,
+    phoneNumber,
+  });
+
+  return response.data.data;
+};
+
+// Read payment status from our backend; never trust the browser redirect as proof.
+export const getPaymobPaymentStatus = async (bookingId) => {
+  const response = await api.get(`/payments/${bookingId}/status`);
+  return response.data.data;
+};
