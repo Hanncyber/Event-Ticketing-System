@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import EventDialog, { CancelEventDialog } from "./components/EventForm";
 import OrganizerLayout from "./layouts/OrganizerLayout";
 import AuthForm from "./pages/AuthForm";
+import Bookings from "./pages/Bookings";
+import CheckIn from "./pages/CheckIn";
 import Dashboard from "./pages/Dashboard";
+import EventDetails from "./pages/EventDetails";
 import Events from "./pages/Events";
+import FlaggedAttendees from "./pages/FlaggedAttendees";
 import Landing from "./pages/Landing";
 import { getSession, readToken, storeToken } from "./services/authService";
 import {
@@ -204,7 +208,7 @@ function Workspace({ user, onSignOut }) {
   };
 
   return (
-    <OrganizerLayout user={user} onSignOut={onSignOut} onCreate={() => openEventForm()}>
+    <OrganizerLayout user={user} onSignOut={onSignOut}>
       <div className={notice ? "notice" : "sr-only"} role="status">{notice}</div>
       <Routes>
         <Route
@@ -234,6 +238,50 @@ function Workspace({ user, onSignOut }) {
             />
           }
         />
+        <Route
+          path="/analytics"
+          element={
+            <Bookings
+              events={events}
+              dashboard={dashboard}
+              loading={loading}
+              error={error}
+              onRetry={() => fetchWorkspaceData(true)}
+              onFlagCreated={() => fetchWorkspaceData(false)}
+            />
+          }
+        />
+        <Route
+          path="/bookings"
+          element={<Navigate to="/analytics" replace />}
+        />
+        <Route
+          path="/events/:eventId/analytics"
+          element={<EventDetails events={events} />}
+        />
+        <Route
+          path="/check-in"
+          element={
+            <CheckIn
+              events={events}
+              loading={loading}
+              onCheckedIn={() => fetchWorkspaceData(false)}
+            />
+          }
+        />
+        <Route
+          path="/events/:eventId/check-in"
+          element={<RedirectEventCheckIn />}
+        />
+        <Route
+          path="/flags"
+          element={
+            <FlaggedAttendees
+              events={events}
+              onFlagCreated={() => fetchWorkspaceData(false)}
+            />
+          }
+        />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
       {dialog && dialog.type === "form" && (
@@ -244,4 +292,9 @@ function Workspace({ user, onSignOut }) {
       )}
     </OrganizerLayout>
   );
+}
+
+function RedirectEventCheckIn() {
+  const { eventId } = useParams();
+  return <Navigate to={"/check-in?eventId=" + eventId} replace />;
 }

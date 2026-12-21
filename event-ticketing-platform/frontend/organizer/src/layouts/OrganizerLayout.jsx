@@ -1,8 +1,8 @@
-﻿import { LogOut, Plus } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { Link, NavLink } from "react-router-dom";
 import ThemeSwitch from "../components/ThemeSwitch";
 
-export default function OrganizerLayout({ user, onSignOut, onCreate, children }) {
+export default function OrganizerLayout({ user, onSignOut, children }) {
   return (
     <div className="app-shell">
       <a className="skip-link button button--primary" href="#main-content">Skip to content</a>
@@ -20,6 +20,8 @@ export default function OrganizerLayout({ user, onSignOut, onCreate, children })
               <>
                 <NavLink to="/dashboard">Dashboard</NavLink>
                 <NavLink to="/events">My Events</NavLink>
+                <NavLink to="/analytics">Analytics</NavLink>
+                <NavLink to="/check-in">Validate Tickets</NavLink>
               </>
             ) : (
               <>
@@ -32,9 +34,6 @@ export default function OrganizerLayout({ user, onSignOut, onCreate, children })
             <ThemeSwitch />
             {user ? (
               <>
-                <button className="button button--primary" onClick={onCreate}>
-                  <Plus size={16} aria-hidden="true" /> Create Event
-                </button>
                 <span className="user-name">{user.name}</span>
                 <button className="button sign-out" onClick={onSignOut}>
                   <LogOut size={15} aria-hidden="true" /> Sign Out
