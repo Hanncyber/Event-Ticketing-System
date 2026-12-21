@@ -219,6 +219,9 @@ export default function MyBookings() {
         <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           {bookings.map((booking) => {
             const event = booking.event || {};
+            const isPastEvent =
+              event.status === "completed" ||
+              (event.date && new Date(event.date) < new Date());
             const isExpanded = expandedId === booking._id;
             const detailState = detailsById[booking._id];
             const isConfirmingCancel = confirmCancelId === booking._id;
@@ -254,6 +257,9 @@ export default function MyBookings() {
                       <span className={getStatusBadgeClass(booking.status)}>
                         {booking.status}
                       </span>
+                      {isPastEvent && (
+                        <span className="badge">Past Event</span>
+                      )}
                       {event.category && (
                         <span className="badge">{event.category}</span>
                       )}
@@ -360,6 +366,17 @@ export default function MyBookings() {
                       <Link to={`/payment/result?bookingId=${booking._id}`} className="btn btn-secondary">
                         Check payment status
                       </Link>
+                    </div>
+                  ) : booking.status === "confirmed" && isPastEvent ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.6rem" }}>
+                      <span className="text-muted" style={{ fontSize: "0.85rem" }}>
+                        Event completed
+                      </span>
+                      {event._id && (
+                        <Link to={`/events/${event._id}`} className="btn btn-primary">
+                          Leave a Review →
+                        </Link>
+                      )}
                     </div>
                   ) : booking.status !== "cancelled" ? (
                     <div>

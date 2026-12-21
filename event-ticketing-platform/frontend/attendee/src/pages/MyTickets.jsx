@@ -9,6 +9,7 @@ const FILTER_OPTIONS = [
   { value: "", label: "All" },
   { value: "valid", label: "Valid" },
   { value: "used", label: "Used" },
+  { value: "expired", label: "Expired" },
   { value: "cancelled", label: "Cancelled" },
 ];
 
@@ -233,6 +234,11 @@ export default function MyTickets() {
                   >
                     {ticket.qrCode}
                   </span>
+                  {ticket.status === "expired" && (
+                    <span className="font-mono text-muted" style={{ fontSize: "0.75rem" }}>
+                      Event has passed — ticket expired
+                    </span>
+                  )}
                 </div>
 
                 <hr className="ticket-divider" />

@@ -7,6 +7,23 @@ const { generateQrCode } = require("../../shared/utils/qrCode");
 
 const ALLOWED_BOOKING_STATUSES = ["pending", "confirmed", "cancelled"];
 
+// Check if an event has already passed
+const isEventPast = (event) => {
+    if (!event) return false;
+    return event.status === "completed" || new Date(event.date) < new Date();
+};
+
+// Mark populated event as "completed" if its date has already passed
+const formatBooking = (bookingDoc) => {
+    const booking = bookingDoc.toObject ? bookingDoc.toObject() : { ...bookingDoc };
+
+    if (booking.event && booking.event.status === "active" && isEventPast(booking.event)) {
+        booking.event = { ...booking.event, status: "completed" };
+    }
+
+    return booking;
+};
+
 // Helper: atomically decrement Event.ticketTypes[].sold by ticketTypeId
 // Used both when cancelling a booking and when rolling back a failed checkout
 const releaseSoldTickets = async (eventId, items) => {
@@ -37,7 +54,7 @@ exports.createBooking = async (userId, { eventId, items }) => {
         throw new AppError("Event not found", 404, "NOT_FOUND");
     }
 
-    if (event.status !== "active") {
+    if (event.status !== "active" || new Date(event.date) <= new Date()) {
         throw new AppError(
             "Event is not active for booking",
             409,
@@ -214,7 +231,7 @@ exports.getMyBookings = async (userId, { status } = {}) => {
         .populate("event", "title date venue category imageUrl status")
         .sort({ createdAt: -1 });
 
-    return bookings;
+    return bookings.map(formatBooking);
 };
 
 // 3. GET /api/bookings/:bookingId
@@ -242,11 +259,22 @@ exports.getBookingById = async (bookingId, currentUser) => {
         );
     }
 
-    const tickets = await Ticket.find({ booking: booking._id }).sort({
+    const formattedBooking = formatBooking(booking);
+    const pastEvent = isEventPast(formattedBooking.event);
+
+    const ticketDocs = await Ticket.find({ booking: booking._id }).sort({
         createdAt: 1,
     });
 
-    return { booking, tickets };
+    const tickets = ticketDocs.map((doc) => {
+        const ticket = doc.toObject();
+        if (ticket.status === "valid" && pastEvent) {
+            ticket.status = "expired";
+        }
+        return ticket;
+    });
+
+    return { booking: formattedBooking, tickets };
 };
 
 // 4. PATCH /api/bookings/:bookingId/cancel
@@ -270,6 +298,15 @@ exports.cancelBooking = async (bookingId, userId) => {
             "Booking is already cancelled",
             409,
             "ALREADY_CANCELLED"
+        );
+    }
+
+    const event = await Event.findById(booking.event).select("status date");
+    if (isEventPast(event)) {
+        throw new AppError(
+            "Cannot cancel a booking after the event has already passed",
+            409,
+            "EVENT_PASSED"
         );
     }
 
