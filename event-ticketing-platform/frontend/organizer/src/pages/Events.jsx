@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CalendarDays, MapPin, Pencil, Plus, Search, XCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BarChart3, CalendarDays, MapPin, Pencil, Plus, ScanLine, Search, XCircle } from "lucide-react";
 import CapacityBar from "../components/CapacityBar";
 import { formatEventDate, formatNumber } from "../data/formatters";
 import { getEventTotals } from "../services/eventService";
@@ -37,6 +38,9 @@ export default function Events({ events, loading, error, onRetry, onCreate, onEd
             <h1>My Events</h1>
             <p>Manage your events, ticket prices, and capacity.</p>
           </div>
+          <button className="button button--primary" onClick={onCreate}>
+            <Plus size={16} aria-hidden="true" /> Create Event
+          </button>
         </header>
         <section className="event-controls" aria-label="Find events">
           <label className="search-box">
@@ -146,16 +150,32 @@ function EventCard({ event, onEdit, onCancel }) {
           <span>Gross revenue</span>
           <strong>{formatNumber(gross)} <small>EGP</small></strong>
         </div>
-        {isActive && (
-          <div className="event-actions">
-            <button className="button" onClick={() => onEdit(event.id)} aria-label={"Edit " + event.title}>
-              <Pencil size={14} aria-hidden="true" /> Edit
-            </button>
-            <button className="button button--quiet delete-button" onClick={() => onCancel(event.id)} aria-label={"Cancel " + event.title}>
-              <XCircle size={14} aria-hidden="true" /> Cancel
-            </button>
-          </div>
-        )}
+        <div className="event-actions">
+          <Link
+            className="button"
+            to={"/events/" + event.id + "/analytics"}
+            aria-label={"View analytics for " + event.title}
+          >
+            <BarChart3 size={14} aria-hidden="true" /> Analytics
+          </Link>
+          {isActive && (
+            <>
+              <Link
+                className="button"
+                to={"/check-in?eventId=" + event.id}
+                aria-label={"Validate tickets for " + event.title}
+              >
+                <ScanLine size={14} aria-hidden="true" /> Validate
+              </Link>
+              <button className="button" onClick={() => onEdit(event.id)} aria-label={"Edit " + event.title}>
+                <Pencil size={14} aria-hidden="true" /> Edit
+              </button>
+              <button className="button button--quiet delete-button" onClick={() => onCancel(event.id)} aria-label={"Cancel " + event.title}>
+                <XCircle size={14} aria-hidden="true" /> Cancel
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </article>
   );
