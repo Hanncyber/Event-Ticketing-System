@@ -39,7 +39,7 @@ const {
  *         name: status
  *         schema:
  *           type: string
- *           enum: [valid, used, cancelled]
+ *           enum: [valid, used, cancelled, expired]
  *         description: Filter tickets by status
  *     responses:
  *       200:
