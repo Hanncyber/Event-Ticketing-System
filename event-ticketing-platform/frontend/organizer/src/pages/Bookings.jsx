@@ -8,12 +8,18 @@ import {
   Search,
   Star,
   Ticket,
+  UserX,
   Wallet,
   X,
 } from "lucide-react";
 import CapacityBar from "../components/CapacityBar";
 import { formatActivityTime, formatEventDate, formatNumber } from "../data/formatters";
-import { getBookingDetails, getOrganizerBookings, getOrganizerFlags } from "../services/bookingService";
+import {
+  getBookingDetails,
+  getOrganizerBookings,
+  getOrganizerFlags,
+  removeFlaggedAttendee,
+} from "../services/bookingService";
 import { getEventTotals } from "../services/eventService";
 import { FlagAttendeeDialog, formatFlagType } from "./FlaggedAttendees";
 
@@ -46,6 +52,34 @@ export default function Bookings({ events, dashboard, loading, error, onRetry, o
   const [bookingsError, setBookingsError] = useState("");
   const [flagsList, setFlagsList] = useState([]);
   const [flagTarget, setFlagTarget] = useState(null);
+  const [confirmRemoveFlagId, setConfirmRemoveFlagId] = useState(null);
+  const [removingFlagId, setRemovingFlagId] = useState(null);
+  const [removeMessage, setRemoveMessage] = useState("");
+  const [removeError, setRemoveError] = useState("");
+
+  async function handleRemoveFromEvent(flagId) {
+    setRemovingFlagId(flagId);
+    setRemoveError("");
+    setRemoveMessage("");
+
+    try {
+      const result = await removeFlaggedAttendee(flagId);
+      setConfirmRemoveFlagId(null);
+      setRemoveMessage(
+        `Attendee removed from event (${result.cancelledBookingsCount} booking(s) and ${result.cancelledTicketsCount} ticket(s) cancelled, seats restored).`
+      );
+      await loadFlags();
+      await loadBookings(selectedEventId, statusFilter, searchTerm, page);
+      if (onFlagCreated) {
+        onFlagCreated();
+      }
+    } catch (err) {
+      setRemoveError(err.message || "Could not remove attendee from event.");
+      setConfirmRemoveFlagId(null);
+    } finally {
+      setRemovingFlagId(null);
+    }
+  }
 
   async function loadFlags() {
     try {
@@ -375,6 +409,17 @@ export default function Bookings({ events, dashboard, loading, error, onRetry, o
                 </div>
               </div>
 
+              {removeMessage && (
+                <p className="results-count" role="status" style={{ fontWeight: 600 }}>
+                  {removeMessage}
+                </p>
+              )}
+              {removeError && (
+                <p className="inline-feedback" role="alert" style={{ marginBottom: "0.75rem" }}>
+                  {removeError}
+                </p>
+              )}
+
               {bookingsLoading ? (
                 <p className="empty-copy" role="status">Loading bookings...</p>
               ) : bookingsError ? (
@@ -438,9 +483,45 @@ export default function Bookings({ events, dashboard, loading, error, onRetry, o
                               </td>
                               <td>
                                 {existingFlag ? (
-                                  <span className="booking-badge flag-badge" title={existingFlag.reason}>
-                                    <Flag size={12} aria-hidden="true" /> {formatFlagType(existingFlag.type)}
-                                  </span>
+                                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.45rem" }}>
+                                    <span className="booking-badge flag-badge" title={existingFlag.reason}>
+                                      <Flag size={12} aria-hidden="true" /> {formatFlagType(existingFlag.type)}
+                                    </span>
+                                    {existingFlag.actionTaken === "removed_from_event" ? (
+                                      <span className="booking-badge flag-badge">Removed</span>
+                                    ) : confirmRemoveFlagId === existingFlag._id ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="button button--primary table-button"
+                                          disabled={removingFlagId === existingFlag._id}
+                                          onClick={() => handleRemoveFromEvent(existingFlag._id)}
+                                        >
+                                          {removingFlagId === existingFlag._id ? "Removing..." : "Confirm"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="button table-button"
+                                          disabled={removingFlagId === existingFlag._id}
+                                          onClick={() => setConfirmRemoveFlagId(null)}
+                                        >
+                                          Cancel
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="button table-button"
+                                        onClick={() => {
+                                          setRemoveError("");
+                                          setRemoveMessage("");
+                                          setConfirmRemoveFlagId(existingFlag._id);
+                                        }}
+                                      >
+                                        <UserX size={13} aria-hidden="true" /> Remove
+                                      </button>
+                                    )}
+                                  </div>
                                 ) : booking.user && booking.event ? (
                                   <button
                                     type="button"
