@@ -11,6 +11,14 @@ const SAFE_EVENT_FIELDS = "_id title date venue status";
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const formatEventSummary = (event, now = new Date()) => {
+    if (!event) return event;
+    if (event.status === "active" && new Date(event.date) < now) {
+        return { ...event, status: "completed" };
+    }
+    return event;
+};
+
 // Verify that an event exists and belongs to the signed-in organizer.
 // Returns 404 for both missing events and events owned by another organizer.
 const findOwnedEvent = async (organizerId, eventId) => {
@@ -25,7 +33,7 @@ const findOwnedEvent = async (organizerId, eventId) => {
         throw new AppError("Event not found", 404, "NOT_FOUND");
     }
 
-    return event;
+    return formatEventSummary(event);
 };
 
 const getCheckInStatus = (tickets) => {
@@ -73,7 +81,11 @@ const queryBookings = async (baseFilter, query = {}) => {
     ]);
 
     return {
-        bookings,
+        bookings: bookings.map((booking) =>
+            booking.event
+                ? { ...booking, event: formatEventSummary(booking.event) }
+                : booking
+        ),
         pagination: buildPaginationMeta(page, limit, total),
     };
 };
@@ -138,7 +150,7 @@ exports.getBookingDetails = async (organizerId, bookingId) => {
     return {
         booking: {
             ...booking,
-            event: safeEvent,
+            event: formatEventSummary(safeEvent),
         },
         tickets,
     };
@@ -401,7 +413,9 @@ exports.listOrganizerFlags = async (organizerId, query = {}) => {
     ]);
 
     return {
-        flags,
+        flags: flags.map((flag) =>
+            flag.event ? { ...flag, event: formatEventSummary(flag.event) } : flag
+        ),
         pagination: buildPaginationMeta(page, limit, total),
     };
 };

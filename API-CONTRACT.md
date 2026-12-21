@@ -47,29 +47,30 @@
 | Auth | `POST /api/auth/register` | Public | Implemented |
 | Auth | `POST /api/auth/login` | Public | Implemented |
 | Auth | `GET /api/auth/me` | Authenticated | Implemented |
-| Events | `GET /api/events` | Public | Planned |
-| Events | `GET /api/events/:eventId` | Public | Planned |
+| Events | `GET /api/events` | Public | Implemented |
+| Events | `GET /api/events/:eventId` | Public | Implemented |
 | Events | `POST /api/organizer/events` | Organizer | Implemented |
 | Events | `GET /api/organizer/events` | Organizer | Implemented |
 | Events | `GET /api/organizer/events/:eventId` | Organizer (owner) | Implemented |
 | Events | `PATCH /api/organizer/events/:eventId` | Organizer (owner) | Implemented |
 | Events | `PATCH /api/organizer/events/:eventId/cancel` | Organizer (owner) | Implemented |
-| Bookings | `POST /api/bookings` | Attendee | Planned |
-| Bookings | `GET /api/bookings/me` | Attendee | Planned |
-| Bookings | `GET /api/bookings/:bookingId` | Owner / Event Organizer | Planned |
-| Bookings | `PATCH /api/bookings/:bookingId/cancel` | Attendee (owner) | Planned |
+| Bookings | `POST /api/bookings` | Attendee | Implemented |
+| Bookings | `GET /api/bookings/me` | Attendee | Implemented |
+| Bookings | `GET /api/bookings/:bookingId` | Owner / Event Organizer | Implemented |
+| Bookings | `PATCH /api/bookings/:bookingId/cancel` | Attendee (owner) | Implemented |
 | Bookings | `GET /api/organizer/bookings` | Organizer | Implemented |
 | Bookings | `GET /api/organizer/bookings/:bookingId` | Organizer (owner) | Implemented |
 | Bookings | `GET /api/organizer/events/:eventId/bookings` | Organizer (owner) | Implemented |
 | Attendees | `GET /api/organizer/events/:eventId/attendees` | Organizer (owner) | Implemented |
 | Dashboard | `GET /api/organizer/dashboard` | Organizer | Implemented |
 | Analytics | `GET /api/organizer/events/:eventId/analytics` | Organizer (owner) | Implemented |
-| Tickets | `GET /api/tickets/me` | Attendee | Planned |
-| Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Planned |
+| Tickets | `GET /api/tickets/me` | Attendee | Implemented |
+| Tickets | `GET /api/tickets/:ticketId` | Owner / Event Organizer | Implemented |
 | Tickets | `POST /api/organizer/tickets/check-in` | Organizer (owner) | Planned |
-| Reviews | `POST /api/events/:eventId/reviews` | Attendee | Planned |
-| Reviews | `GET /api/events/:eventId/reviews` | Public | Planned |
-| Flags | `POST /api/flags` | Authenticated | Planned |
+| Reviews | `POST /api/events/:eventId/reviews` | Attendee | Implemented |
+| Reviews | `GET /api/events/:eventId/reviews` | Public | Implemented |
+| Flags | `POST /api/flags` | Authenticated | Implemented |
+| Flags | `GET /api/flags/me` | Authenticated | Implemented |
 | Flags | `POST /api/organizer/flags` | Organizer (owner) | Implemented |
 | Flags | `GET /api/organizer/flags` | Organizer | Implemented |
 

@@ -13,22 +13,24 @@ const errorMiddleware = require(
 
 // Shared routes
 const authRoutes = require("./shared/routes/authRoutes");
+const flagRoutes = require("./shared/routes/flagRoutes");
+
+// Organizer routes
 const organizerEventRoutes = require("./organizer/routes/eventRoutes");
 const organizerAttendeeRoutes = require("./organizer/routes/attendeeRoutes");
 const organizerDashboardRoutes = require("./organizer/routes/organizerRoutes");
-const flagRoutes = require("./shared/routes/flagRoutes");
+const organizerTicketRoutes = require("./organizer/routes/ticketRoutes");
 
 // Attendee routes
 const attendeeEventRoutes = require("./attendee/routes/eventRoutes");
 const attendeeReviewRoutes = require("./attendee/routes/reviewRoutes");
 const attendeeBookingRoutes = require("./attendee/routes/bookingRoutes");
 const attendeeTicketRoutes = require("./attendee/routes/ticketRoutes");
-const attendeeAiRoutes = require(
-    "./attendee/routes/aiRoutes"
-);
+const attendeeAiRoutes = require("./attendee/routes/aiRoutes");
 const paymentRoutes = require("./attendee/routes/paymentRoutes");
 
 const app = express();
+app.set("trust proxy", 1);
 
 // =======================================
 // 1. SECURITY MIDDLEWARE
@@ -63,7 +65,7 @@ const allowedOrigins = (
     "http://localhost:5173,http://localhost:5174"
 )
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean);
 
 app.use(
@@ -123,13 +125,13 @@ app.use(
 
 // Shared routes
 app.use("/api/auth", authRoutes);
+app.use("/api/flags", flagRoutes);
+
+// Organizer routes
 app.use("/api/organizer/events", organizerEventRoutes);
 app.use("/api/organizer", organizerAttendeeRoutes);
 app.use("/api/organizer", organizerDashboardRoutes);
-
-// Other routes will be added here later:
-// app.use("/api/attendee", attendeeRoutes);
-app.use("/api/flags", flagRoutes);
+app.use("/api/organizer", organizerTicketRoutes);
 
 // Attendee routes
 app.use("/api/events", attendeeEventRoutes);
@@ -138,8 +140,6 @@ app.use("/api/bookings", attendeeBookingRoutes);
 app.use("/api/tickets", attendeeTicketRoutes);
 app.use("/api/ai", attendeeAiRoutes);
 app.use("/api/payments", paymentRoutes);
-// Other routes will be added here later:
-// app.use("/api/organizer", organizerRoutes);
 
 // =======================================
 // 7. NOT FOUND MIDDLEWARE

@@ -93,8 +93,16 @@ const summarizeReviews = (reviews = []) => {
     };
 };
 
+const getEffectiveEventStatus = (event, now = new Date()) => {
+    if (event && event.status === "active" && new Date(event.date) < now) {
+        return "completed";
+    }
+    return event?.status;
+};
+
 // Build the organizer-wide dashboard summary across all events owned by the signed-in organizer.
 exports.getDashboard = async (organizerId) => {
+    const now = new Date();
     const ownedEvents = await Event.find({ organizer: organizerId })
         .select("_id title category date venue status ticketTypes")
         .lean();
@@ -110,9 +118,10 @@ exports.getDashboard = async (organizerId) => {
     let totalSold = 0;
 
     for (const event of ownedEvents) {
-        if (event.status === "active") eventSummary.active += 1;
-        else if (event.status === "cancelled") eventSummary.cancelled += 1;
-        else if (event.status === "completed") eventSummary.completed += 1;
+        const effectiveStatus = getEffectiveEventStatus(event, now);
+        if (effectiveStatus === "active") eventSummary.active += 1;
+        else if (effectiveStatus === "cancelled") eventSummary.cancelled += 1;
+        else if (effectiveStatus === "completed") eventSummary.completed += 1;
 
         const inv = summarizeTicketTypes(event.ticketTypes);
         totalCapacity += inv.totalCapacity;
@@ -142,7 +151,6 @@ exports.getDashboard = async (organizerId) => {
     }
 
     const eventIds = ownedEvents.map((event) => event._id);
-    const now = new Date();
 
     const upcomingEvents = ownedEvents
         .filter((event) => event.status === "active" && new Date(event.date) >= now)
@@ -183,6 +191,18 @@ exports.getDashboard = async (organizerId) => {
             .lean(),
     ]);
 
+    const formattedRecentBookings = recentBookings.map((booking) =>
+        booking.event
+            ? {
+                  ...booking,
+                  event: {
+                      ...booking.event,
+                      status: getEffectiveEventStatus(booking.event, now),
+                  },
+              }
+            : booking
+    );
+
     return {
         summary: {
             events: eventSummary,
@@ -193,7 +213,7 @@ exports.getDashboard = async (organizerId) => {
             flags: { totalFlags },
         },
         upcomingEvents,
-        recentBookings,
+        recentBookings: formattedRecentBookings,
     };
 };
 
@@ -274,7 +294,7 @@ exports.getEventAnalytics = async (organizerId, eventId) => {
             category: event.category,
             date: event.date,
             venue: event.venue,
-            status: event.status,
+            status: getEffectiveEventStatus(event),
         },
         inventory: summarizeTicketTypes(event.ticketTypes),
         bookings: {

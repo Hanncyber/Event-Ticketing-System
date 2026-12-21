@@ -56,13 +56,35 @@ exports.createEvent = (organizerId, input) => {
     });
 };
 
-exports.listEvents = (organizerId, status) => {
+const isPastActiveEvent = (event, now = new Date()) =>
+    Boolean(event && event.status === "active" && new Date(event.date) < now);
+
+const formatEventStatus = (eventDoc, now = new Date()) => {
+    const event = eventDoc.toObject ? eventDoc.toObject() : { ...eventDoc };
+    if (isPastActiveEvent(event, now)) {
+        event.status = "completed";
+    }
+    return event;
+};
+
+exports.listEvents = async (organizerId, status) => {
+    const now = new Date();
     const filter = { organizer: organizerId };
-    if (status !== undefined) {
+
+    if (status === "active") {
+        filter.status = "active";
+        filter.date = { $gte: now };
+    } else if (status === "completed") {
+        filter.$or = [
+            { status: "completed" },
+            { status: "active", date: { $lt: now } },
+        ];
+    } else if (status !== undefined) {
         filter.status = status;
     }
 
-    return Event.find(filter);
+    const events = await Event.find(filter);
+    return events.map((event) => formatEventStatus(event, now));
 };
 
 exports.getEvent = async (organizerId, eventId) => {
@@ -71,7 +93,7 @@ exports.getEvent = async (organizerId, eventId) => {
         throw new AppError("Event not found", 404, "NOT_FOUND");
     }
 
-    return event;
+    return formatEventStatus(event);
 };
 
 exports.updateEvent = async (organizerId, eventId, input) => {
@@ -83,11 +105,11 @@ exports.updateEvent = async (organizerId, eventId, input) => {
         if (!current) {
             throw new AppError("Event not found", 404, "NOT_FOUND");
         }
-        if (current.status !== "active") {
+        if (current.status !== "active" || isPastActiveEvent(current)) {
             throw new AppError("Event is not active", 409, "EVENT_NOT_ACTIVE");
         }
 
-        const filter = { ...ownerFilter, status: "active" };
+        const filter = { ...ownerFilter, status: "active", date: { $gte: new Date() } };
         const changes = { ...fields };
         if (ticketTypes !== undefined) {
             changes.ticketTypes = mergeTicketTypes(current.ticketTypes, ticketTypes);
@@ -111,14 +133,15 @@ exports.cancelEvent = (organizerId, eventId) => {
     const ownerFilter = { _id: eventId, organizer: organizerId };
 
     return Event.db.transaction(async (session) => {
+        const now = new Date();
         const event = await Event.findOneAndUpdate(
-            { ...ownerFilter, status: "active" },
+            { ...ownerFilter, status: "active", date: { $gte: now } },
             { $set: { status: "cancelled" } },
             { session, returnDocument: "after", projection: { _id: 1, status: 1 } }
         ).lean();
 
         if (!event) {
-            const current = await Event.findOne(ownerFilter, { _id: 1, status: 1 }, { session }).lean();
+            const current = await Event.findOne(ownerFilter, { _id: 1, status: 1, date: 1 }, { session }).lean();
             if (!current) {
                 throw new AppError("Event not found", 404, "NOT_FOUND");
             }
