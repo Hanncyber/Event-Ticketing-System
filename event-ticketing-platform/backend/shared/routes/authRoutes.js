@@ -91,6 +91,7 @@ router.post(
  * /auth/login:
  *   post:
  *     summary: Login to an existing account
+ *     description: Specify the role to select the attendee or organizer account for an email address.
  *     tags: [Authentication]
  *     requestBody:
  *       required: true
@@ -108,6 +109,9 @@ router.post(
  *               password:
  *                 type: string
  *                 example: password123
+ *               role:
+ *                 type: string
+ *                 enum: [attendee, organizer]
  *     responses:
  *       200:
  *         description: Login successful

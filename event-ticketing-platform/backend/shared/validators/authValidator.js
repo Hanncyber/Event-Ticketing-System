@@ -74,7 +74,7 @@ const validateRegister = (req, res, next) => {
 
 
 const validateLogin = (req, res, next) => {
-    const { email, password } = req.body || {};
+    const { email, password, role } = req.body || {};
 
     const errors = [];
 
@@ -101,6 +101,10 @@ const validateLogin = (req, res, next) => {
             field: "password",
             message: "Password is required"
         });
+    }
+
+    if (role !== undefined && !["attendee", "organizer"].includes(role)) {
+        errors.push({ field: "role", message: "Role must be either attendee or organizer" });
     }
 
     if (errors.length > 0) {

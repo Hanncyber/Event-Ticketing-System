@@ -87,14 +87,14 @@
 - **Body:** `{ "name": "Salma", "email": "salma@example.com", "password": "password123", "role": "attendee" }` (`role` optional, defaults to `"attendee"`).
 - **201 Response:** `{ "success": true, "data": { "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
 - **Errors:** `400 VALIDATION_ERROR`, `409 EMAIL_EXISTS`. **Model:** `User`.
-- **Rules:** Email trimmed/lowercased; password min 8 chars, hashed with bcrypt (`10` rounds); `role` restricted to `"attendee" | "organizer"`.
+- **Rules:** The normalized email is unique within its role. One email can have one attendee account and one organizer account. Passwords require at least 8 characters and use bcrypt with 10 rounds. The backend replaces the legacy email-only index at startup after creating the email-and-role index.
 
 ### `POST http://localhost:5050/api/auth/login`
 - **Purpose / Access:** Authenticate and receive JWT (`Public`).
-- **Body:** `{ "email": "salma@example.com", "password": "password123" }`
+- **Body:** `{ "email": "salma@example.com", "password": "password123", "role": "attendee" }`
 - **200 Response:** `{ "success": true, "data": { "token": "eyJ...", "user": { "id": "...", "name": "Salma", "email": "salma@example.com", "role": "attendee" } } }`
 - **Errors:** `400 VALIDATION_ERROR`, `401 INVALID_CREDENTIALS`. **Model:** `User`.
-- **Rules:** HS256 JWT (`{ id, role }`), expires in `JWT_EXPIRES_IN` (`7d`). Same `401` message for bad email or password.
+- **Rules:** Send `role` to select the intended account. Older clients that omit it select the attendee account when it exists and otherwise select the organizer account. Incorrect credentials return the same `401` message. JWT expiry uses `JWT_EXPIRES_IN` (`7d` by default).
 
 ### `GET http://localhost:5050/api/auth/me`
 - **Purpose / Access:** Current user profile (`Authenticated`). Header: `Authorization: Bearer <token>`.
