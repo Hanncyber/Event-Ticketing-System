@@ -231,8 +231,8 @@
 - **Purpose / Access:** Submit an event review (`Attendee`). Path: `eventId`.
 - **Body:** `{ "rating": 5, "comment": "Great event!" }` (`comment` optional, max 1000 chars).
 - **201 Response:** `{ "success": true, "data": { "review": { "_id": "...", "event": "...", "user": "...", "rating": 5, "comment": "Great event!" } } }`
-- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 DUPLICATE`. **Model:** `Review`.
-- **Rules:** `rating` must be `1..5`; one review per user per event (`{ event, user }` unique index).
+- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 DUPLICATE | EVENT_NOT_PASSED | EVENT_CANCELLED`. **Models:** `Review`, `Event`, `Booking`.
+- **Rules:** `rating` must be integer `1..5`; attendee must have a `confirmed` booking for the event; allowed only after `event.date` has passed (and not for cancelled events); one review per user per event (`{ event, user }` unique index).
 
 ### `GET http://localhost:5050/api/events/:eventId/reviews`
 - **Purpose / Access:** View reviews and average rating for an event (`Public`). Path: `eventId`.
@@ -243,12 +243,17 @@
 
 ## 9. Flags
 
-### `POST http://localhost:5050/api/flags` `[Planned]`
-- **Purpose / Access:** Report an event or user (`Authenticated`).
-- **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "fraud", "reason": "Misleading listing" }`
-- **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": "...", "flaggedUser": "...", "event": "...", "type": "fraud", "reason": "Misleading listing" } } }`
-- **Errors:** `400 VALIDATION_ERROR | INVALID_ID`, `401 NO_TOKEN`, `404 NOT_FOUND`. **Models:** `Flag`, `Event`, `User`.
-- **Rules:** `type` enum: `no_show | cancelled_without_notice | misrepresented_event | inappropriate_content | fraud | spam | other`. `flaggedBy` from `req.user._id`; self-flagging blocked; unique `{ flaggedBy, flaggedUser, event }`. No moderation fields exist in `Flag`.
+### `POST http://localhost:5050/api/flags` `[Implemented]`
+- **Purpose / Access:** Report an organizer or attendee for an event (`Authenticated`).
+- **Body:** `{ "eventId": "...", "flaggedUserId": "...", "type": "misrepresented_event", "reason": "Misleading listing" }`
+- **201 Response:** `{ "success": true, "data": { "flag": { "_id": "...", "flaggedBy": "...", "flaggedUser": "...", "event": "...", "type": "misrepresented_event", "reason": "Misleading listing" } } }`
+- **Errors:** `400 VALIDATION_ERROR`, `401 NO_TOKEN`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 DUPLICATE`. **Models:** `Flag`, `Event`, `User`, `Booking`.
+- **Rules:** `type` enum: `no_show | cancelled_without_notice | misrepresented_event | inappropriate_content | fraud | spam | other`. `flaggedBy` from `req.user._id`; self-flagging blocked; unique `{ flaggedBy, flaggedUser, event }`. Attendees can only flag the event's organizer (not `no_show`); organizers can only flag attendees with a booking for their own event.
+
+### `GET http://localhost:5050/api/flags/me` `[Implemented]`
+- **Purpose / Access:** View flags submitted by the logged-in user (`Authenticated`). Query: `eventId` (optional).
+- **200 Response:** `{ "success": true, "data": { "flags": [ ... ] } }`
+- **Errors:** `400 INVALID_ID`, `401 NO_TOKEN`. **Models:** `Flag`, `Event`, `User`.
 
 ### `POST http://localhost:5050/api/organizer/flags` `[Implemented]`
 - **Purpose / Access:** Flag an attendee (e.g., for `no_show`) on an organizer-owned event (`Organizer`, owner).
