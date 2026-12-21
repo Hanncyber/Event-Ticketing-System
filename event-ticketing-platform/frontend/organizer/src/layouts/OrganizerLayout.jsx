@@ -1,6 +1,7 @@
 import { LogOut } from "lucide-react";
 import { Link, NavLink } from "react-router-dom";
 import ThemeSwitch from "../components/ThemeSwitch";
+import NotificationBell from "../components/NotificationBell";
 
 export default function OrganizerLayout({ user, onSignOut, children }) {
   return (
@@ -34,6 +35,7 @@ export default function OrganizerLayout({ user, onSignOut, children }) {
             <ThemeSwitch />
             {user ? (
               <>
+                <NotificationBell />
                 <span className="user-name">{user.name}</span>
                 <button className="button sign-out" onClick={onSignOut}>
                   <LogOut size={15} aria-hidden="true" /> Sign Out

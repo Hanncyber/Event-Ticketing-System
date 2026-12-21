@@ -192,3 +192,54 @@ export async function flagAttendee(flagData) {
 
   return data.data.flag;
 }
+
+export async function getFlagNotifications() {
+  const token = readToken();
+  const response = await fetch(API_URL + "/flags/against-me", {
+    method: "GET",
+    headers: {
+      Authorization: "Bearer " + token,
+    },
+  });
+
+  const data = await readJson(response);
+  if (!response.ok || !data || !data.success) {
+    throw new Error(getErrorMessage(data, "Could not load notifications."));
+  }
+
+  return data.data; // { unreadCount, flags }
+}
+
+export async function markFlagAsRead(flagId) {
+  const token = readToken();
+  const response = await fetch(API_URL + "/flags/" + flagId + "/read", {
+    method: "PATCH",
+    headers: {
+      Authorization: "Bearer " + token,
+    },
+  });
+
+  const data = await readJson(response);
+  if (!response.ok || !data || !data.success) {
+    throw new Error(getErrorMessage(data, "Could not mark notification as read."));
+  }
+
+  return data.data.flag;
+}
+
+export async function removeFlaggedAttendee(flagId) {
+  const token = readToken();
+  const response = await fetch(API_URL + "/flags/" + flagId + "/remove-attendee", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+    },
+  });
+
+  const data = await readJson(response);
+  if (!response.ok || !data || !data.success) {
+    throw new Error(getErrorMessage(data, "Could not remove attendee from event."));
+  }
+
+  return data.data; // { message, flag, cancelledBookingsCount, cancelledTicketsCount }
+}
