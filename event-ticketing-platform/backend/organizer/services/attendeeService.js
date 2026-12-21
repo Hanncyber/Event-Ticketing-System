@@ -266,6 +266,7 @@ exports.getEventAttendees = async (organizerId, eventId, query = {}) => {
             _id: flag._id,
             type: flag.type,
             reason: flag.reason,
+            actionTaken: flag.actionTaken || "none",
             createdAt: flag.createdAt,
         };
     }

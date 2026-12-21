@@ -13,11 +13,16 @@ import {
   Star,
   Ticket,
   Users,
+  UserX,
   Wallet,
 } from "lucide-react";
 import CapacityBar from "../components/CapacityBar";
 import { formatActivityTime, formatEventDate, formatNumber } from "../data/formatters";
-import { getEventAttendees, getEventBookings } from "../services/bookingService";
+import {
+  getEventAttendees,
+  getEventBookings,
+  removeFlaggedAttendee,
+} from "../services/bookingService";
 import { getEventAnalytics } from "../services/ticketService";
 import { BookingDetailsDialog } from "./Bookings";
 import { FlagAttendeeDialog, formatFlagType } from "./FlaggedAttendees";
@@ -84,6 +89,32 @@ export default function EventDetails({ events }) {
   const [selectedBookingId, setSelectedBookingId] = useState(null);
   const [flagTarget, setFlagTarget] = useState(null);
   const [rosterReloadCount, setRosterReloadCount] = useState(0);
+
+  const [confirmRemoveFlagId, setConfirmRemoveFlagId] = useState(null);
+  const [removingFlagId, setRemovingFlagId] = useState(null);
+  const [removeMessage, setRemoveMessage] = useState("");
+  const [removeError, setRemoveError] = useState("");
+
+  async function handleRemoveFromEvent(flagId) {
+    setRemovingFlagId(flagId);
+    setRemoveError("");
+    setRemoveMessage("");
+
+    try {
+      const result = await removeFlaggedAttendee(flagId);
+      setConfirmRemoveFlagId(null);
+      setRemoveMessage(
+        `Attendee removed from event (${result.cancelledBookingsCount} booking(s) and ${result.cancelledTicketsCount} ticket(s) cancelled, seats restored).`
+      );
+      setRosterReloadCount((count) => count + 1);
+      await loadAnalytics(eventId);
+    } catch (err) {
+      setRemoveError(err.message || "Could not remove attendee from event.");
+      setConfirmRemoveFlagId(null);
+    } finally {
+      setRemovingFlagId(null);
+    }
+  }
 
   async function loadAnalytics(targetId) {
     setLoading(true);
@@ -599,6 +630,16 @@ export default function EventDetails({ events }) {
                     <p className="empty-copy">No attendees match the selected filters.</p>
                   ) : (
                     <>
+                      {removeMessage && (
+                        <p className="results-count" role="status" style={{ fontWeight: 600 }}>
+                          {removeMessage}
+                        </p>
+                      )}
+                      {removeError && (
+                        <p className="inline-feedback" role="alert" style={{ marginBottom: "0.75rem" }}>
+                          {removeError}
+                        </p>
+                      )}
                       <div className="table-wrap">
                         <table className="data-table">
                           <thead>
@@ -612,41 +653,85 @@ export default function EventDetails({ events }) {
                             </tr>
                           </thead>
                           <tbody>
-                            {attendees.map((row) => (
-                              <tr key={row.attendee._id}>
-                                <td>
-                                  <strong>{row.attendee.name}</strong>
-                                  <span className="table-sub">{row.attendee.email}</span>
-                                </td>
-                                <td className="mono-cell">{row.bookingSummary.bookingCount}</td>
-                                <td className="mono-cell">
-                                  {row.tickets.used} used / {row.bookingSummary.totalTicketsBooked} booked
-                                </td>
-                                <td className="mono-cell">
-                                  {formatNumber(row.bookingSummary.confirmedBookingValue)} EGP
-                                </td>
-                                <td>
-                                  <span className="booking-badge" data-booking-status={row.checkInStatus}>
-                                    {formatCheckInLabel(row.checkInStatus)}
-                                  </span>
-                                </td>
-                                <td>
-                                  {row.isFlagged && row.flag ? (
-                                    <span className="booking-badge flag-badge" title={row.flag.reason}>
-                                      <Flag size={12} aria-hidden="true" /> {formatFlagType(row.flag.type)}
+                            {attendees.map((row) => {
+                              const flagId = row.flag?._id;
+                              const isRemoved = row.flag?.actionTaken === "removed_from_event";
+                              const isConfirming = flagId && confirmRemoveFlagId === flagId;
+                              const isRemoving = flagId && removingFlagId === flagId;
+
+                              return (
+                                <tr key={row.attendee._id}>
+                                  <td>
+                                    <strong>{row.attendee.name}</strong>
+                                    <span className="table-sub">{row.attendee.email}</span>
+                                  </td>
+                                  <td className="mono-cell">{row.bookingSummary.bookingCount}</td>
+                                  <td className="mono-cell">
+                                    {row.tickets.used} used / {row.bookingSummary.totalTicketsBooked} booked
+                                  </td>
+                                  <td className="mono-cell">
+                                    {formatNumber(row.bookingSummary.confirmedBookingValue)} EGP
+                                  </td>
+                                  <td>
+                                    <span className="booking-badge" data-booking-status={row.checkInStatus}>
+                                      {formatCheckInLabel(row.checkInStatus)}
                                     </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="button table-button"
-                                      onClick={() => setFlagTarget(row.attendee)}
-                                    >
-                                      <Flag size={14} aria-hidden="true" /> Flag
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
+                                  </td>
+                                  <td>
+                                    {row.isFlagged && row.flag ? (
+                                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.45rem" }}>
+                                        <span className="booking-badge flag-badge" title={row.flag.reason}>
+                                          <Flag size={12} aria-hidden="true" /> {formatFlagType(row.flag.type)}
+                                        </span>
+
+                                        {isRemoved ? (
+                                          <span className="booking-badge flag-badge">Removed</span>
+                                        ) : isConfirming ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              className="button button--primary table-button"
+                                              disabled={isRemoving}
+                                              onClick={() => handleRemoveFromEvent(flagId)}
+                                            >
+                                              {isRemoving ? "Removing..." : "Confirm"}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="button table-button"
+                                              disabled={isRemoving}
+                                              onClick={() => setConfirmRemoveFlagId(null)}
+                                            >
+                                              Cancel
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            className="button table-button"
+                                            onClick={() => {
+                                              setRemoveError("");
+                                              setRemoveMessage("");
+                                              setConfirmRemoveFlagId(flagId);
+                                            }}
+                                          >
+                                            <UserX size={13} aria-hidden="true" /> Remove
+                                          </button>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="button table-button"
+                                        onClick={() => setFlagTarget(row.attendee)}
+                                      >
+                                        <Flag size={14} aria-hidden="true" /> Flag
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
